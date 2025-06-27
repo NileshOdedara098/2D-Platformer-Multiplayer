@@ -17,7 +17,7 @@ public class LevelGeneratorEditor : Editor
         if (GUILayout.Button("Generate Level", GUILayout.Height(30)))
         {
             Undo.RecordObject(generator, "Generate Level");
-            generator.GenerateLevel();
+            generator.GenerateLevel(0);
             EditorUtility.SetDirty(generator);
         }
 

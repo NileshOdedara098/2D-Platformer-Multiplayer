@@ -1,8 +1,9 @@
 using System.Collections.Generic;
+using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.Tilemaps;
 
-public class LevelGenerator : MonoBehaviour
+public class LevelGenerator : NetworkBehaviour
 {
 
     #region Variables
@@ -62,14 +63,13 @@ public class LevelGenerator : MonoBehaviour
     public int difficultyCheckpoints = 5;
     private float[] difficultyStops;
 
+    // ADD NETWORK VARIABLES
+    public NetworkVariable<int> levelSeed = new NetworkVariable<int>();
+    public bool levelGenerated = false;
+
     #endregion
 
-    #region Unity Default Methods
-
-    void Start()
-    {
-        GenerateLevel();
-    }
+    #region Unity Default Methods    
 
     private void OnDisable()
     {
@@ -85,6 +85,24 @@ public class LevelGenerator : MonoBehaviour
 
     #region Management Methods
 
+    public override void OnNetworkSpawn()
+    {
+        if (IsServer)
+        {
+            // Generate random seed and synchronize
+            int seed = Random.Range(0, int.MaxValue);
+            levelSeed.Value = seed;
+            GenerateLevel(seed);
+        }
+        else
+        {
+            // Client waits for seed then generates
+            levelSeed.OnValueChanged += (_, newSeed) => GenerateLevel(newSeed);
+            if (levelSeed.Value != 0) GenerateLevel(levelSeed.Value);
+        }
+    }
+
+
     // DIFFICULTY INITIALIZATION
     void InitializeDifficulty()
     {
@@ -95,8 +113,14 @@ public class LevelGenerator : MonoBehaviour
         }
     }
 
-    public void GenerateLevel()
+    public void GenerateLevel(int seed)
     {
+        if (levelGenerated) return;
+        levelGenerated = true;
+
+        // Initialize RNG with seed
+        Random.InitState(seed);
+
         InitializeDifficulty(); // Initialize difficulty curve
 
         ClearAllTilemaps();
@@ -128,7 +152,7 @@ public class LevelGenerator : MonoBehaviour
         }
 
         GenerateClouds();
-        PlaceSpawnAndGoal(currentX);
+        PlaceSpawnEndGoal(currentX);
     }
 
     // Add this method to get difficulty level
@@ -335,7 +359,7 @@ public class LevelGenerator : MonoBehaviour
         }
     }
 
-    void PlaceSpawnAndGoal(int startX)
+    void PlaceSpawnEndGoal(int startX)
     {
         if (spawnPoint)
         {
@@ -353,7 +377,10 @@ public class LevelGenerator : MonoBehaviour
             }
 
             Vector3 goalWorld = groundTilemap.CellToWorld(groundTiles[groundTiles.Count - 3]) + Vector3.up;
+            // Spawn networked goal
             endGoal = Instantiate(endGoalPrefab, goalWorld, Quaternion.identity);
+            endGoal.GetComponent<NetworkObject>().Spawn();
+
         }
     }
 

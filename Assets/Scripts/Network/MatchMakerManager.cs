@@ -3,9 +3,6 @@ using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
-#if NEW_INPUT_SYSTEM_INSTALLED
-using UnityEngine.InputSystem.UI;
-#endif
 using Unity.Services.Relay;
 using Unity.Services.Relay.Models;
 using Unity.Netcode.Transports.UTP;
@@ -18,12 +15,14 @@ using System.Threading.Tasks;
 using System.Collections;
 using UnityEngine.SceneManagement;
 using Platformer.Mechanics;
+using UnityEngine.InputSystem.UI;
 
 public class MatchMakerManager : MonoBehaviour
 {
     #region Variables
 
     [SerializeField] private GameObject m_PlayerPrefab;
+    [SerializeField] private GameObject m_PlayerControls;
     [SerializeField] GameObject m_MenuObject;
     [SerializeField] Button m_StartButton;
     [SerializeField] Text m_matchFindingStatusText;
@@ -69,10 +68,7 @@ public class MatchMakerManager : MonoBehaviour
         // Event system setup
         if (!FindAnyObjectByType<EventSystem>())
         {
-            var inputType = typeof(StandaloneInputModule);
-#if ENABLE_INPUT_SYSTEM && NEW_INPUT_SYSTEM_INSTALLED
-            inputType = typeof(InputSystemUIInputModule);                
-#endif
+            var inputType = typeof(InputSystemUIInputModule);
             var eventSystem = new GameObject("EventSystem", typeof(EventSystem), inputType);
             eventSystem.transform.SetParent(transform);
         }
@@ -539,11 +535,17 @@ public class MatchMakerManager : MonoBehaviour
             LogDebug($"Set active scene to: {scene.name}");
         }
 
-        // Only spawn players if we're the server
-        if (NetworkManager.Singleton.IsServer)
+        // Get LevelGenerator reference
+        LevelGenerator levelGen = FindFirstObjectByType<LevelGenerator>();
+
+        if (levelGen != null && levelGen.levelGenerated)
         {
-            // Spawn player for this client
             SpawnPlayerForClient(clientId);
+        }
+        else
+        {
+            // Wait for level generation
+            StartCoroutine(WaitForLevelGen(clientId));
         }
 
         // Hide menu for local client
@@ -551,6 +553,17 @@ public class MatchMakerManager : MonoBehaviour
         {
             m_MenuObject.SetActive(false);
         }
+    }
+
+    private IEnumerator WaitForLevelGen(ulong clientId)
+    {
+        LevelGenerator levelGen = FindFirstObjectByType<LevelGenerator>();
+        while (levelGen == null || !levelGen.levelGenerated)
+        {
+            yield return new WaitForSeconds(0.1f);
+            levelGen = FindFirstObjectByType<LevelGenerator>();
+        }
+        SpawnPlayerForClient(clientId);
     }
 
     private void SpawnPlayerForClient(ulong clientId)
@@ -571,6 +584,8 @@ public class MatchMakerManager : MonoBehaviour
         playerNetworkObject.SpawnAsPlayerObject(clientId, true);
 
         LogDebug($"Spawned player for client: {clientId}");
+
+        m_PlayerControls.SetActive(true);
     }
 
     private void ApprovalCheck(

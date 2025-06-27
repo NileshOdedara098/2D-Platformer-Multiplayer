@@ -1,9 +1,9 @@
-﻿using UnityEngine;
+﻿using Platformer.Core;
 using Platformer.Gameplay;
-using static Platformer.Core.Simulation;
-using Platformer.Model;
-using Platformer.Core;
 using Unity.Netcode;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using static Platformer.Core.Simulation;
 
 namespace Platformer.Mechanics
 {
@@ -13,6 +13,11 @@ namespace Platformer.Mechanics
     /// </summary>
     public class PlayerController : KinematicObject
     {
+        // Add Input System Fields
+        public PlayerInput playerInput;
+        private InputAction moveAction;
+        private InputAction jumpAction;
+
         public AudioClip jumpAudio;
         public AudioClip respawnAudio;
         public AudioClip ouchAudio;
@@ -57,21 +62,40 @@ namespace Platformer.Mechanics
             }
         }
         private bool _localControlEnabled;
+        private _2DPlatformerMultiplayer inputWrapper;
 
         void Awake()
         {
             spriteRenderer = GetComponent<SpriteRenderer>();
             animator = GetComponent<Animator>();
-        }
 
+            // Initialize Input System            
+            if (playerInput == null)
+                playerInput = gameObject.AddComponent<PlayerInput>();
+
+            inputWrapper = new _2DPlatformerMultiplayer();
+            playerInput.actions = inputWrapper.asset;
+
+            moveAction = inputWrapper.Player.Move;
+            jumpAction = inputWrapper.Player.Jump;
+
+            inputWrapper.Player.Enable();
+        }        
+       
         protected override void Update()
         {
             if (IsOwner && controlEnabled)
             {
-                move.x = Input.GetAxis("Horizontal");
-                if (jumpState == JumpState.Grounded && Input.GetButtonDown("Jump"))
+                // Get input from New Input System
+                Vector2 moveInput = moveAction.ReadValue<Vector2>();
+                move.x = moveInput.x;
+
+                bool jumpPressed = jumpAction.triggered && jumpAction.ReadValue<float>() > 0.5f;
+                bool jumpReleased = jumpAction.triggered && jumpAction.ReadValue<float>() < 0.5f;
+
+                if (jumpState == JumpState.Grounded && jumpPressed)
                     jumpState = JumpState.PrepareToJump;
-                else if (Input.GetButtonUp("Jump"))
+                else if (jumpReleased)
                 {
                     stopJump = true;
                     Schedule<PlayerStopJump>().player = this;
@@ -83,6 +107,11 @@ namespace Platformer.Mechanics
             }
             UpdateJumpState();
             base.Update();
+        }
+
+        void OnDestroy()
+        {
+            inputWrapper?.Dispose(); // Disposes the InputActionAsset and avoids memory leak
         }
 
         void UpdateJumpState()

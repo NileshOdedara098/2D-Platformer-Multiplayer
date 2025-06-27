@@ -1,5 +1,6 @@
 using Platformer.Core;
 using Platformer.Model;
+using Unity.Netcode;
 using UnityEngine;
 
 namespace Platformer.Mechanics
@@ -20,12 +21,17 @@ namespace Platformer.Mechanics
         //conveniently configured inside the inspector.
         public PlatformerModel model = Simulation.GetModel<PlatformerModel>();
 
-        void OnEnable()
+        // GameController.cs
+        void Awake()
         {
             if (Instance == null)
             {
                 Instance = this;
-                DontDestroyOnLoad(gameObject);
+                // Only persist if we're in a networked session
+                if (NetworkManager.Singleton != null)
+                {
+                    DontDestroyOnLoad(gameObject);
+                }
             }
             else
             {
