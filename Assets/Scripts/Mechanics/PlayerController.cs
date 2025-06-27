@@ -1,5 +1,6 @@
 ﻿using Platformer.Core;
 using Platformer.Gameplay;
+using System.Collections;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -37,7 +38,6 @@ namespace Platformer.Mechanics
         public Collider2D collider2d;
         /*internal new*/
         public AudioSource audioSource;
-        public Health health;
 
         bool jump;
         Vector2 move;
@@ -50,30 +50,15 @@ namespace Platformer.Mechanics
         private NetworkVariable<float> velocityX = new NetworkVariable<float>(0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
         private NetworkVariable<bool> grounded = new NetworkVariable<bool>(true, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
 
-        // Add NetworkVariables for critical state
-        // Fixed NetworkVariable declaration
+        // Change NetworkVariable write permissions to Server
         public NetworkVariable<bool> netControlEnabled = new NetworkVariable<bool>(
             false,
             NetworkVariableReadPermission.Everyone,
-            NetworkVariableWritePermission.Owner // Only server can write
+            NetworkVariableWritePermission.Server // Changed to Server
         );
 
-        public NetworkVariable<int> netHealth = new NetworkVariable<int>(1,
-            NetworkVariableReadPermission.Everyone,
-            NetworkVariableWritePermission.Owner // Only server can write
-        );
-
-        // Replace controlEnabled with network-aware property
-        public bool controlEnabled
-        {
-            get => IsOwner ? _localControlEnabled : netControlEnabled.Value;
-            set
-            {
-                if (IsOwner) _localControlEnabled = value;
-                netControlEnabled.Value = value;
-            }
-        }
-        private bool _localControlEnabled;
+        // Remove the old controlEnabled property and replace with direct access
+        public bool ControlEnabled => netControlEnabled.Value;
         private _2DPlatformerMultiplayer inputWrapper;
 
         void Awake()
@@ -96,7 +81,7 @@ namespace Platformer.Mechanics
 
         protected override void Update()
         {
-            if (IsOwner && controlEnabled)
+            if (IsOwner && ControlEnabled)
             {
                 // Get input from New Input System
                 Vector2 moveInput = moveAction.ReadValue<Vector2>();
@@ -225,8 +210,8 @@ namespace Platformer.Mechanics
                     Debug.Log("GameController Instance null");
                 }
 
-                var spawnEvent = Simulation.Schedule<PlayerSpawn>(0);
-                spawnEvent.OwnerClientId = OwnerClientId; // Set ownership context
+                // Setup spawn time values
+                Respawn();
 
                 if (spriteRenderer != null)
                 {
@@ -267,27 +252,47 @@ namespace Platformer.Mechanics
             animator.SetBool("grounded", grounded.Value);
         }
 
-        // Server-side health validation
-        [ServerRpc]
-        public void TakeDamageServerRpc()
+        public void HandleDeath()
         {
-            if (netHealth.Value > 0) netHealth.Value--;
-            if (netHealth.Value <= 0) RespawnServerRpc();
+            netControlEnabled.Value = false;
+            HandleDeathEffects();
+            StartCoroutine(RespawnAfterDelay(2f)); // This was missing
         }
 
-        [ServerRpc]
-        private void RespawnServerRpc()
+        // Add this missing method        
+        private void HandleDeathEffects()
         {
-            netHealth.Value = 3;
-            RespawnClientRpc(GameController.Instance.model.spawnPoint.transform.position);
+            if (IsOwner)
+            {
+                animator.SetTrigger("hurt");
+                animator.SetBool("dead", true);
+                if (audioSource && ouchAudio)
+                    audioSource.PlayOneShot(ouchAudio);
+                GameController.Instance.model.virtualCamera.Follow = null;
+                GameController.Instance.model.virtualCamera.LookAt = null;
+            }
         }
 
-        [ClientRpc]
-        private void RespawnClientRpc(Vector3 position)
+        // Add this missing coroutine
+        private IEnumerator RespawnAfterDelay(float delay)
         {
-            Teleport(position);
-            // Local effects
+            yield return new WaitForSeconds(delay);
+            Respawn();
         }
 
+        private void Respawn()
+        {
+            Teleport(GameController.Instance.model.spawnPoint.transform.position);
+            netControlEnabled.Value = true;
+
+            if (IsOwner)
+            {
+                animator.SetBool("dead", false);
+                if (audioSource && respawnAudio)
+                    audioSource.PlayOneShot(respawnAudio);
+                GameController.Instance.model.virtualCamera.Follow = transform;
+                GameController.Instance.model.virtualCamera.LookAt = transform;
+            }
+        }
     }
 }

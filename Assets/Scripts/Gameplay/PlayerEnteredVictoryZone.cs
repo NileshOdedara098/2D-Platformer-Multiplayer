@@ -26,10 +26,7 @@ namespace Platformer.Gameplay
             }
 
             if (localPlayer != null)
-            {
-                // Only disable controls for this player
-                localPlayer.controlEnabled = false;
-
+            {                
                 // Only play animation for the winner
                 if (isWinner && localPlayer.OwnerClientId == winnerId)
                 {

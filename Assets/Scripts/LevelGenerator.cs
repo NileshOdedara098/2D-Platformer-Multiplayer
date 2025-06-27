@@ -152,7 +152,6 @@ public class LevelGenerator : NetworkBehaviour
         }
 
         GenerateClouds();
-        PlaceSpawnPoint();
         GenerateEndPlatform();
         if (IsServer) SpawnEndGoal();
     }
@@ -346,17 +345,6 @@ public class LevelGenerator : NetworkBehaviour
                     }
                 }
             }
-        }
-    }
-
-    void PlaceSpawnPoint()
-    {
-        if (GameController.Instance && GameController.Instance.model.spawnPoint)
-        {
-            int spawnX = startAreaWidth / 2;
-            Vector3 spawnWorld = groundTilemap.CellToWorld(
-                new Vector3Int(spawnX, currentY, 0)) + Vector3.up;
-            GameController.Instance.model.spawnPoint.position = spawnWorld;
         }
     }
 

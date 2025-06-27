@@ -1,36 +1,32 @@
-using Platformer.Gameplay;
-using Unity.Netcode;
 using UnityEngine;
-using static Platformer.Core.Simulation;
+using Unity.Netcode;
+using Platformer.Mechanics;
 
-namespace Platformer.Mechanics
+public class VictoryZone : NetworkBehaviour
 {
-    public class VictoryZone : NetworkBehaviour
+    void OnTriggerEnter2D(Collider2D collider)
     {
-        void OnTriggerEnter2D(Collider2D collider)
-        {
-            // Only process on the server
-            if (!IsServer) return;
+        if (!IsServer) return;
 
-            var player = collider.gameObject.GetComponent<PlayerController>();
-            if (player != null)
-            {
-                // Notify all clients about victory
-                VictoryClientRpc(player.OwnerClientId);
-            }
+        var player = collider.GetComponent<PlayerController>();
+        if (player != null)
+        {
+            // Notify all clients about victory
+            VictoryClientRpc(player.OwnerClientId);
         }
+    }
 
-        [ClientRpc]
-        private void VictoryClientRpc(ulong winnerId)
+    [ClientRpc]
+    private void VictoryClientRpc(ulong winnerId)
+    {
+        PlayerController localPlayer = NetworkManager.Singleton.LocalClient?.PlayerObject?.GetComponent<PlayerController>();
+        if (localPlayer != null)
         {
-            // Find local player to determine if we're the winner
-            PlayerController localPlayer = NetworkManager.Singleton.LocalClient?.PlayerObject?.GetComponent<PlayerController>();
-            bool isWinner = localPlayer != null && localPlayer.OwnerClientId == winnerId;
-
-            var ev = Schedule<PlayerEnteredVictoryZone>();
-            ev.victoryZone = this;
-            ev.isWinner = isWinner;
-            ev.winnerId = winnerId;
+            localPlayer.netControlEnabled.Value = false;
+            if (localPlayer.OwnerClientId == winnerId)
+            {
+                localPlayer.animator.SetTrigger("victory");
+            }
         }
     }
 }
