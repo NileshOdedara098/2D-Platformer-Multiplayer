@@ -1,3 +1,4 @@
+using Platformer.Mechanics;
 using System.Collections.Generic;
 using Unity.Netcode;
 using UnityEngine;
@@ -5,14 +6,13 @@ using UnityEngine.Tilemaps;
 
 public class LevelGenerator : NetworkBehaviour
 {
-
     #region Variables
 
     [Header("Main Tilemaps")]
     public Tilemap groundTilemap;
     public Tilemap backgroundTilemap;
-    public Tilemap foregroundTilemap; // Buildings will go here
-    public Tilemap decorativeTilemap; // Plants and trees go here
+    public Tilemap foregroundTilemap;
+    public Tilemap decorativeTilemap;
 
     [Header("Ground Tiles")]
     public TileBase TileGround;
@@ -33,7 +33,7 @@ public class LevelGenerator : NetworkBehaviour
     public float playerSpeed = 3f;
 
     [Header("Player Physics")]
-    public float jumpTakeOffSpeed = 7f; // Set this to match PlayerController's value
+    public float jumpTakeOffSpeed = 7f;
 
     [Header("Platform Rules")]
     public int platformMinHeight = 2;
@@ -49,7 +49,6 @@ public class LevelGenerator : NetworkBehaviour
     public TileBase plantTile;
 
     [Header("References")]
-    public Transform spawnPoint;
     public Transform endGoal;
     public Transform endGoalPrefab;
 
@@ -57,13 +56,12 @@ public class LevelGenerator : NetworkBehaviour
     public int levelLength;
     private int currentY = 0;
 
-    // ADD THESE NEW VARIABLES
     [Header("Difficulty Settings")]
     public AnimationCurve difficultyCurve;
     public int difficultyCheckpoints = 5;
     private float[] difficultyStops;
 
-    // ADD NETWORK VARIABLES
+    // Network variables
     public NetworkVariable<int> levelSeed = new NetworkVariable<int>();
     public bool levelGenerated = false;
 
@@ -83,27 +81,32 @@ public class LevelGenerator : NetworkBehaviour
 
     #endregion
 
-    #region Management Methods
+    #region Network Methods
 
     public override void OnNetworkSpawn()
     {
         if (IsServer)
         {
-            // Generate random seed and synchronize
             int seed = Random.Range(0, int.MaxValue);
             levelSeed.Value = seed;
             GenerateLevel(seed);
         }
         else
         {
-            // Client waits for seed then generates
-            levelSeed.OnValueChanged += (_, newSeed) => GenerateLevel(newSeed);
+            levelSeed.OnValueChanged += OnSeedChanged;
             if (levelSeed.Value != 0) GenerateLevel(levelSeed.Value);
         }
     }
 
+    private void OnSeedChanged(int _, int newSeed)
+    {
+        GenerateLevel(newSeed);
+    }
 
-    // DIFFICULTY INITIALIZATION
+    #endregion
+
+    #region Level Generation Methods
+
     void InitializeDifficulty()
     {
         difficultyStops = new float[difficultyCheckpoints];
@@ -118,28 +121,25 @@ public class LevelGenerator : NetworkBehaviour
         if (levelGenerated) return;
         levelGenerated = true;
 
-        // Initialize RNG with seed
         Random.InitState(seed);
-
-        InitializeDifficulty(); // Initialize difficulty curve
-
+        InitializeDifficulty();
         ClearAllTilemaps();
         groundTiles.Clear();
 
         levelLength = Mathf.RoundToInt(Random.Range(minSeconds, maxSeconds) * playerSpeed);
         int currentX = 0;
 
-        // Add starting platform
+        // Create starting platform
         for (int i = 0; i < startAreaWidth; i++)
         {
             PlaceGround(currentX++, currentY);
         }
 
+        // Main generation loop
         while (currentX < levelLength)
         {
             float progress = Mathf.Clamp01(currentX / (float)levelLength);
             int difficultyLevel = GetDifficultyLevel(progress);
-
             int segmentType = ChooseSegmentType(difficultyLevel);
 
             switch (segmentType)
@@ -152,21 +152,21 @@ public class LevelGenerator : NetworkBehaviour
         }
 
         GenerateClouds();
-        PlaceSpawnEndGoal(currentX);
+        PlaceSpawnPoint();
+        GenerateEndPlatform();
+        if (IsServer) SpawnEndGoal();
     }
 
-    // Add this method to get difficulty level
     private int GetDifficultyLevel(float progress)
     {
         if (progress < 0.33f)
-            return 0; // Easy
+            return 0;
         else if (progress < 0.66f)
-            return 1; // Medium
+            return 1;
         else
-            return 2; // Hard
+            return 2;
     }
 
-    // Add this safe path generator
     void GenerateSafePath(ref int currentX)
     {
         int width = Random.Range(3, 8);
@@ -176,14 +176,13 @@ public class LevelGenerator : NetworkBehaviour
         }
     }
 
-    // DIFFICULTY-BASED SEGMENT SELECTION
     int ChooseSegmentType(int difficultyLevel)
     {
         float[][] weights = {
-        /* Easy:    */ new float[] {40, 10, 05, 20, 20, 05},
-        /* Medium:  */ new float[] {20, 20, 15, 15, 10, 20},
-        /* Hard:    */ new float[] {10, 25, 20, 10, 05, 30}
-    };
+            /* Easy:    */ new float[] {40, 10, 05, 20, 20, 05},
+            /* Medium:  */ new float[] {20, 20, 15, 15, 10, 20},
+            /* Hard:    */ new float[] {10, 25, 20, 10, 05, 30}
+        };
 
         float total = 0;
         foreach (float w in weights[difficultyLevel]) total += w;
@@ -199,22 +198,16 @@ public class LevelGenerator : NetworkBehaviour
         return 0;
     }
 
-    // PHYSICS-BASED GAP GENERATION
     void GenerateGap(ref int currentX, int difficulty)
     {
-        // Calculate max jump distance based on player physics
         float playerSpeed = this.playerSpeed;
         float jumpPower = jumpTakeOffSpeed;
         float gravity = Mathf.Abs(Physics2D.gravity.y);
 
-        // Basic physics: d = v_x * t, t = 2*v_y/g
         float maxJumpDistance = playerSpeed * (2 * jumpPower / gravity);
-
-        // Apply difficulty scaling
-        float maxGap = Mathf.Min(maxJumpDistance * 0.9f, 4); // 90% of max capability
+        float maxGap = Mathf.Min(maxJumpDistance * 0.9f, 4);
         float minGap = Mathf.Min(maxJumpDistance * 0.5f, 2);
 
-        // Convert to int and clamp
         int gapWidth = Mathf.RoundToInt(Random.Range(minGap, maxGap));
         gapWidth = Mathf.Clamp(gapWidth, 1, difficulty == 2 ? 4 : 3);
 
@@ -223,34 +216,34 @@ public class LevelGenerator : NetworkBehaviour
 
     void GenerateFloatingPlatform(ref int currentX, int difficulty)
     {
-        // Use difficulty to adjust platform parameters
         int platformWidth = Random.Range(2, 5) + difficulty;
         int platformHeight = Random.Range(platformMinHeight, platformMaxHeight) + difficulty;
         platformWidth = Mathf.Clamp(platformWidth, 2, 6);
         platformHeight = Mathf.Clamp(platformHeight, platformMinHeight, platformMaxHeight);
         int platformY = currentY + platformHeight;
 
-        PlaceGround(currentX, currentY); // entry support
+        PlaceGround(currentX, currentY); // Entry support
 
         for (int i = 0; i < platformWidth; i++)
         {
+            Vector3Int tilePos = new Vector3Int(currentX, platformY, 0);
+
             if (i == 0)
-                groundTilemap.SetTile(new Vector3Int(currentX, platformY, 0), TileFloatingLeftEdge);
+                groundTilemap.SetTile(tilePos, TileFloatingLeftEdge);
             else if (i == platformWidth - 1)
-                groundTilemap.SetTile(new Vector3Int(currentX, platformY, 0), TileFloatingRightEdge);
+                groundTilemap.SetTile(tilePos, TileFloatingRightEdge);
             else
-                groundTilemap.SetTile(new Vector3Int(currentX, platformY, 0), TileFloatingTileMiddle);
+                groundTilemap.SetTile(tilePos, TileFloatingTileMiddle);
 
             currentX++;
         }
 
-        PlaceGround(currentX, currentY); // exit support
+        PlaceGround(currentX, currentY); // Exit support
         PlacePlatformDecorations(currentX - platformWidth, platformY, platformWidth);
     }
 
     void GenerateElevatedSection(ref int currentX, int difficulty)
     {
-        // Use difficulty to adjust section parameters
         int height = Random.Range(1, 3) + difficulty;
         int width = Random.Range(3, 8) + difficulty;
         height = Mathf.Clamp(height, 1, 4);
@@ -285,15 +278,12 @@ public class LevelGenerator : NetworkBehaviour
 
     bool IsValidDecorationPosition(Vector3Int basePos, int height, Tilemap targetTilemap)
     {
-        // For buildings, we check if the base is on ground
         bool isBuilding = targetTilemap == foregroundTilemap;
         int groundCheckY = isBuilding ? basePos.y : basePos.y - 1;
 
-        // Check ground below
         if (!groundTilemap.HasTile(new Vector3Int(basePos.x, groundCheckY, 0)))
             return false;
 
-        // Check space for the decoration
         for (int yOffset = isBuilding ? 0 : 1; yOffset < (isBuilding ? height : height + 1); yOffset++)
         {
             Vector3Int checkPos = new Vector3Int(basePos.x, basePos.y + yOffset, 0);
@@ -359,28 +349,35 @@ public class LevelGenerator : NetworkBehaviour
         }
     }
 
-    void PlaceSpawnEndGoal(int startX)
+    void PlaceSpawnPoint()
     {
-        if (spawnPoint)
+        if (GameController.Instance && GameController.Instance.model.spawnPoint)
         {
             int spawnX = startAreaWidth / 2;
-            Vector3 spawnWorld = groundTilemap.CellToWorld(new Vector3Int(spawnX, currentY, 0)) + Vector3.up;
-            spawnPoint.position = spawnWorld;
+            Vector3 spawnWorld = groundTilemap.CellToWorld(
+                new Vector3Int(spawnX, currentY, 0)) + Vector3.up;
+            GameController.Instance.model.spawnPoint.position = spawnWorld;
         }
+    }
 
-        if (endGoalPrefab && groundTiles.Count > 0)
+    void GenerateEndPlatform()
+    {
+        int endPlatformStart = levelLength;
+        for (int i = 0; i < startAreaWidth; i++)
         {
-            // Add starting platform
-            for (int i = 0; i < startAreaWidth; i++)
-            {
-                PlaceGround(startX++, currentY);
-            }
+            PlaceGround(endPlatformStart++, currentY);
+        }
+    }
 
-            Vector3 goalWorld = groundTilemap.CellToWorld(groundTiles[groundTiles.Count - 3]) + Vector3.up;
-            // Spawn networked goal
+    void SpawnEndGoal()
+    {
+        if (endGoalPrefab && groundTiles.Count > 2)
+        {
+            Vector3 goalWorld = groundTilemap.CellToWorld(
+                groundTiles[groundTiles.Count - 3]) + Vector3.up;
+
             endGoal = Instantiate(endGoalPrefab, goalWorld, Quaternion.identity);
             endGoal.GetComponent<NetworkObject>().Spawn();
-
         }
     }
 
@@ -395,17 +392,16 @@ public class LevelGenerator : NetworkBehaviour
 
         if (endGoal != null)
         {
-            if (Application.isEditor && Application.isPlaying == false)
+            if (IsServer)
             {
-                DestroyImmediate(endGoal.gameObject);
-            }
-            else
-            {
+                NetworkObject netObj = endGoal.GetComponent<NetworkObject>();
+                if (netObj != null && netObj.IsSpawned)
+                    netObj.Despawn();
                 Destroy(endGoal.gameObject);
             }
+            endGoal = null;
         }
     }
 
     #endregion
-
 }

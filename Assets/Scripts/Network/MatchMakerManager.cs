@@ -1,53 +1,63 @@
-﻿using System;
+﻿using Platformer.Mechanics;
+using System;
+using System.Collections;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 using Unity.Netcode;
-using UnityEngine;
-using UnityEngine.EventSystems;
-using UnityEngine.UI;
-using Unity.Services.Relay;
-using Unity.Services.Relay.Models;
 using Unity.Netcode.Transports.UTP;
+using Unity.Services.Authentication;
+using Unity.Services.Core;
 using Unity.Services.Lobbies;
 using Unity.Services.Lobbies.Models;
-using System.Collections.Generic;
-using Unity.Services.Core;
-using Unity.Services.Authentication;
-using System.Threading.Tasks;
-using System.Collections;
-using UnityEngine.SceneManagement;
-using Platformer.Mechanics;
+using Unity.Services.Relay;
+using Unity.Services.Relay.Models;
+using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.InputSystem.UI;
-using System.Text;
+using UnityEngine.SceneManagement;
+using UnityEngine.UI;
+
+[Serializable]
+public class CustomMatchProperties
+{
+    public bool IsHost;
+    public string JoinCode;
+}
 
 public class MatchMakerManager : MonoBehaviour
 {
+    public static MatchMakerManager Instance = null;
 
     #region Variables
 
     [SerializeField] private GameObject m_PlayerPrefab;
-    [SerializeField] private GameObject m_PlayerControls;
+    [SerializeField] private DebugPanelUI m_DebugPrefab;
+    [SerializeField] private GameObject m_PlayerControlsPrefab;
+
+    [HideInInspector] public GameObject m_PlayerControls;
     [SerializeField] GameObject m_MenuObject;
     [SerializeField] Button m_StartButton;
     [SerializeField] Text m_matchFindingStatusText;
 
-    // Analytics
-    [SerializeField] private Text m_AnalyticsText;
+    // Analytics   
     private DateTime m_StartTime;
     private DateTime m_RelayCreateTime;
-    private DateTime m_LobbyCreateTime;
     private int m_ConnectionAttempts;
     private int m_FailedConnections;
     private string m_LastError;
 
     // Debug panel
-    [SerializeField] private GameObject m_DebugPanel;
-    [SerializeField] private Text m_DebugText;
+    private DebugPanelUI m_DebugPanel;
 
-    private Lobby _currentLobby;
+    // Matchmaking    
+    private CancellationTokenSource _pollingCts;
     private Coroutine _statusCoroutine;
-    private Coroutine _heartbeatCoroutine;
-    private const float LOBBY_HEARTBEAT_INTERVAL = 15f;
-    private const float CONNECTION_TIMEOUT = 10f;
-    private const int MAX_JOIN_ATTEMPTS = 2;
+    private string _joinCode;
+
+    // Add this variable to track player spawning
+    private bool _playersSpawned = false;
+    private bool _waitingForPlayers = false;
 
     #endregion
 
@@ -55,6 +65,23 @@ public class MatchMakerManager : MonoBehaviour
 
     async void Awake()
     {
+        if (Instance == null)
+        {
+            Instance = this;
+            DontDestroyOnLoad(gameObject);
+
+            // Spawn and assign prefabs
+            m_PlayerControls = Instantiate(m_PlayerControlsPrefab);
+            m_DebugPanel = Instantiate(m_DebugPrefab);
+            DontDestroyOnLoad(m_PlayerControls);
+            DontDestroyOnLoad(m_DebugPanel);
+        }
+        else
+        {
+            Destroy(gameObject);
+            return;
+        }
+
         // Initialize analytics
         m_StartTime = DateTime.Now;
         m_ConnectionAttempts = 0;
@@ -62,9 +89,9 @@ public class MatchMakerManager : MonoBehaviour
 
         // Debug panel
 #if UNITY_EDITOR
-        m_DebugPanel.SetActive(true);
+        m_DebugPanel.gameObject.SetActive(true);
 #else
-        m_DebugPanel.SetActive(false);
+        m_DebugPanel.gameObject.SetActive(false);
 #endif
 
         // Event system setup
@@ -117,16 +144,19 @@ public class MatchMakerManager : MonoBehaviour
         NetworkManager.Singleton.OnClientDisconnectCallback += OnClientDisconnected;
     }
 
-    async void OnApplicationQuit()
-    {
-        await CleanupLobby();
-    }
-
     void OnDestroy()
     {
+        // Cancel any ongoing polling
+        if (_pollingCts != null)
+        {
+            _pollingCts.Cancel();
+            _pollingCts.Dispose();
+        }
+
         if (NetworkManager.Singleton != null)
         {
             NetworkManager.Singleton.OnClientDisconnectCallback -= OnClientDisconnected;
+            NetworkManager.Singleton.OnClientConnectedCallback -= OnClientConnectedForHost;
         }
     }
 
@@ -136,7 +166,7 @@ public class MatchMakerManager : MonoBehaviour
         // Toggle debug panel with backtick
         if (Input.GetKeyDown(KeyCode.BackQuote))
         {
-            m_DebugPanel.SetActive(!m_DebugPanel.activeSelf);
+            //m_DebugPanel.SetActive(!m_DebugPanel.activeSelf);
         }
 #endif
     }
@@ -145,13 +175,12 @@ public class MatchMakerManager : MonoBehaviour
 
     #region Connection Management
 
-    private async void OnClientDisconnected(ulong clientId)
+    private void OnClientDisconnected(ulong clientId)
     {
         if (clientId != NetworkManager.Singleton.LocalClientId) return;
 
         Debug.Log("Disconnected from server");
         NetworkManager.Singleton.Shutdown();
-        await CleanupLobby();
 
         // Return to menu
         m_MenuObject.SetActive(true);
@@ -162,27 +191,9 @@ public class MatchMakerManager : MonoBehaviour
         UpdateAnalytics();
     }
 
-    private async Task CleanupLobby()
-    {
-        if (_currentLobby != null && AuthenticationService.Instance.IsSignedIn)
-        {
-            try
-            {
-                await LobbyService.Instance.DeleteLobbyAsync(_currentLobby.Id);
-                LogDebug("Lobby deleted successfully");
-            }
-            catch (Exception e)
-            {
-                Debug.LogWarning($"Failed to delete lobby: {e.Message}");
-                m_LastError = $"Cleanup: {e.Message}";
-            }
-            _currentLobby = null;
-        }
-    }
-
     #endregion
 
-    #region Lobby Management
+    #region Matchmaking
 
     public async void Play()
     {
@@ -195,71 +206,219 @@ public class MatchMakerManager : MonoBehaviour
         try
         {
             LogDebug("Starting matchmaking process");
-            List<Lobby> lobbies = await QueryLobbies();
-            bool joined = false;
+            _pollingCts = new CancellationTokenSource();
 
-            if (lobbies != null && lobbies.Count > 0)
-            {
-                LogDebug($"Found {lobbies.Count} lobbies");
-                foreach (Lobby lobby in lobbies)
-                {
-                    if (ValidateJoinCode(lobby))
-                    {
-                        if (await TryJoinLobby(lobby))
-                        {
-                            joined = true;
-                            break;
-                        }
-                    }
-                    else
-                    {
-                        LogDebug($"Skipping lobby {lobby.Id} - invalid join code");
-                    }
-                }
-            }
+            // First, try to find existing matches to join
+            bool joined = await TryJoinExistingMatch();
 
             if (!joined)
             {
-                LogDebug("No available lobbies or join failed, hosting new game");
-                await StartHost();
+                // If no matches found, become host
+                LogDebug("No existing matches found, becoming host");
+                await BecomeHostAndCreateTicket();
             }
         }
         catch (Exception e)
         {
-            Debug.LogError($"Play failed: {e.Message}");
-            ReturnToMenuWithError("Connection failed. Try again.");
-            m_LastError = $"Play: {e.Message}";
+            Debug.LogError($"Matchmaking failed: {e.Message}");
+            ReturnToMenuWithError("Matchmaking failed. Try again.");
+            m_LastError = $"Matchmaking: {e.Message}";
             m_FailedConnections++;
             UpdateAnalytics();
         }
     }
 
-    private bool ValidateJoinCode(Lobby lobby)
+    private async Task<bool> TryJoinExistingMatch()
     {
-        if (lobby.Data != null &&
-            lobby.Data.TryGetValue("joinCode", out var codeData) &&
-            !string.IsNullOrEmpty(codeData.Value))
+        try
         {
-            LogDebug($"Valid join code found: {codeData.Value.Substring(0, 4)}...");
-            return true;
+            LogDebug("Looking for existing matches...");
+
+            // Query for available lobbies/tickets
+            var lobbies = await QueryAvailableMatches();
+
+            if (lobbies != null && lobbies.Count > 0)
+            {
+                LogDebug($"Found {lobbies.Count} potential matches");
+
+                // Try to join each available match
+                foreach (var lobby in lobbies)
+                {
+                    if (await TryJoinMatch(lobby))
+                    {
+                        LogDebug("Successfully joined existing match");
+                        return true;
+                    }
+                }
+            }
+
+            LogDebug("No joinable matches found");
+            return false;
         }
-        LogDebug("Invalid join code in lobby data");
-        return false;
+        catch (Exception e)
+        {
+            Debug.LogError($"Match search failed: {e.Message}");
+            return false;
+        }
     }
 
-    private async Task<bool> TryJoinLobby(Lobby lobby)
+    private async Task<List<Lobby>> QueryAvailableMatches()
     {
-        int attempts = 0;
-        while (attempts < MAX_JOIN_ATTEMPTS)
+        try
         {
-            attempts++;
-            if (await StartClient(lobby))
+            // Query for public lobbies that have available slots
+            QueryResponse response = await LobbyService.Instance.QueryLobbiesAsync(new QueryLobbiesOptions
             {
+                Count = 5, // Get up to 5 lobbies
+                Filters = new List<QueryFilter>
+                {
+                    new QueryFilter(
+                        field: QueryFilter.FieldOptions.AvailableSlots,
+                        op: QueryFilter.OpOptions.GT,
+                        value: "0"),
+                    new QueryFilter(
+                        field: QueryFilter.FieldOptions.IsLocked,
+                        op: QueryFilter.OpOptions.EQ,
+                        value: "0")
+                }
+            });
+
+            return response.Results;
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"Lobby query failed: {e.Message}");
+            return null;
+        }
+    }
+
+    private async Task<bool> TryJoinMatch(Lobby lobby)
+    {
+        try
+        {
+            LogDebug($"Attempting to join match: {lobby.Name}");
+
+            // Get join code from lobby data
+            if (lobby.Data != null && lobby.Data.TryGetValue("joinCode", out var joinCodeData))
+            {
+                string joinCode = joinCodeData.Value;
+
+                // Join as client
+                JoinAllocation allocation = await RelayService.Instance.JoinAllocationAsync(joinCode);
+
+                // Configure transport
+                NetworkManager.Singleton.GetComponent<UnityTransport>().SetClientRelayData(
+                    allocation.RelayServer.IpV4,
+                    (ushort)allocation.RelayServer.Port,
+                    allocation.AllocationIdBytes,
+                    allocation.Key,
+                    allocation.ConnectionData,
+                    allocation.HostConnectionData
+                );
+
+                // Start client
+                StartClient();
+
                 return true;
             }
-            await Task.Delay(1000); // Wait before retrying
+            return false;
         }
-        return false;
+        catch (Exception e)
+        {
+            Debug.LogError($"Failed to join match: {e.Message}");
+            return false;
+        }
+    }
+
+    private async Task BecomeHostAndCreateTicket()
+    {
+        try
+        {
+            // First, create relay allocation
+            Allocation allocation = await RelayService.Instance.CreateAllocationAsync(3);
+            _joinCode = await RelayService.Instance.GetJoinCodeAsync(allocation.AllocationId);
+            LogDebug($"Created relay allocation. Join code: {_joinCode}");
+
+            // Add null check for NetworkManager.Singleton
+            if (NetworkManager.Singleton == null)
+            {
+                Debug.LogError("NetworkManager.Singleton is null! Cannot configure transport.");
+                return;
+            }
+
+            // Configure host transport
+            NetworkManager.Singleton.GetComponent<UnityTransport>().SetHostRelayData(
+                allocation.RelayServer.IpV4,
+                (ushort)allocation.RelayServer.Port,
+                allocation.AllocationIdBytes,
+                allocation.Key,
+                allocation.ConnectionData
+            );
+
+            // Create lobby to advertise the match
+            await CreateMatchLobby();
+
+            // Start host WITHOUT loading scene
+            StartHostOnly();
+
+            // Register for client connections
+            NetworkManager.Singleton.OnClientConnectedCallback += OnClientConnectedForHost;
+            _waitingForPlayers = true;
+            LogDebug("Host waiting for client connection...");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"Host setup failed: {e.Message}");
+            throw;
+        }
+    }
+
+    private void OnClientConnectedForHost(ulong clientId)
+    {
+        // Skip host's own connection
+        if (clientId == NetworkManager.Singleton.LocalClientId) return;
+
+        LogDebug($"Client connected: {clientId}. Loading game scene...");
+
+        // Unregister callback to prevent multiple triggers
+        NetworkManager.Singleton.OnClientConnectedCallback -= OnClientConnectedForHost;
+
+        // Load scene for all connected clients
+        NetworkManager.Singleton.SceneManager.LoadScene(
+            "GamePlay",
+            LoadSceneMode.Additive
+        );
+    }
+
+    private async Task CreateMatchLobby()
+    {
+        try
+        {
+            LogDebug("Creating match lobby...");
+
+            // Create lobby with join code
+            CreateLobbyOptions options = new CreateLobbyOptions
+            {
+                IsLocked = false,
+                IsPrivate = false,
+                Data = new Dictionary<string, DataObject>
+                {
+                    { "joinCode", new DataObject(DataObject.VisibilityOptions.Public, _joinCode) }
+                }
+            };
+
+            var lobby = await LobbyService.Instance.CreateLobbyAsync(
+                $"Match_{UnityEngine.Random.Range(1000, 9999)}",
+                2,
+                options
+            );
+
+            LogDebug($"Created lobby: {lobby.Name} with join code: {_joinCode}");
+        }
+        catch (Exception e)
+        {
+            Debug.LogError($"Lobby creation failed: {e.Message}");
+        }
     }
 
     private void StartStatusAnimation()
@@ -292,322 +451,138 @@ public class MatchMakerManager : MonoBehaviour
         m_matchFindingStatusText.gameObject.SetActive(false);
     }
 
-    public async Task<List<Lobby>> QueryLobbies()
+    #endregion
+
+    #region Host and Client Setup
+
+    private void StartHostOnly()
     {
         try
         {
-            QueryLobbiesOptions options = new QueryLobbiesOptions
+            LogDebug("[StartHostOnly] Starting host setup without scene load");
+
+            // 1. Check NetworkManager singleton
+            if (NetworkManager.Singleton == null)
             {
-                Filters = new List<QueryFilter>
-                {
-                    new QueryFilter(
-                        field: QueryFilter.FieldOptions.MaxPlayers,
-                        op: QueryFilter.OpOptions.EQ,
-                        value: "2"),
-                    new QueryFilter(
-                        field: QueryFilter.FieldOptions.LastUpdated,
-                        op: QueryFilter.OpOptions.GE,
-                        value: DateTime.UtcNow.AddMinutes(-5).ToString("O"))
-                },
-                Order = new List<QueryOrder>
-                {
-                    new QueryOrder(false, QueryOrder.FieldOptions.Created)
-                }
-            };
-
-            QueryResponse response = await LobbyService.Instance.QueryLobbiesAsync(options);
-            List<Lobby> validLobbies = new List<Lobby>();
-
-            foreach (var lobby in response.Results)
-            {
-                LogDebug($"Found Lobby: {lobby.Name}, Slots: {lobby.AvailableSlots}/{lobby.MaxPlayers}");
-
-                if (lobby.AvailableSlots > 0 &&
-                    lobby.Data != null &&
-                    lobby.Data.ContainsKey("joinCode") &&
-                    lobby.Players != null)
-                {
-                    validLobbies.Add(lobby);
-                }
+                LogDebugError("NetworkManager.Singleton is null! Cannot start host.");
+                return;
             }
-            return validLobbies;
+            LogDebug("[NetworkManager] Singleton reference is valid");
+
+            // 2. Access NetworkConfig
+            if (NetworkManager.Singleton.NetworkConfig == null)
+            {
+                LogDebugError("NetworkManager.NetworkConfig is null!");
+                return;
+            }
+            LogDebug("[NetworkConfig] Reference is valid");
+
+            // 3. Configure auto-spawning
+            NetworkManager.Singleton.NetworkConfig.AutoSpawnPlayerPrefabClientSide = false;
+            LogDebug("[NetworkConfig] AutoSpawnPlayerPrefabClientSide set to false");
+
+            // 4. Configure connection approval
+            NetworkManager.Singleton.NetworkConfig.ConnectionApproval = true;
+            LogDebug("[NetworkConfig] ConnectionApproval enabled");
+
+            NetworkManager.Singleton.ConnectionApprovalCallback = ApprovalCheck;
+            LogDebug("[NetworkManager] ConnectionApprovalCallback set");
+
+            // 6. Start host
+            LogDebug("[NetworkManager] Starting host...");
+            if (!NetworkManager.Singleton.StartHost())
+            {
+                throw new Exception("Netcode failed to start host");
+            }
+            LogDebug("[NetworkManager] Host started successfully");
+
+            // 5. Register scene load handler
+            NetworkManager.Singleton.SceneManager.OnLoadComplete += OnSceneLoaded;
+            LogDebug("[SceneManager] OnLoadComplete handler added");
+            LogDebug("[HostSetup] Host started waiting for client");
         }
         catch (Exception e)
         {
-            Debug.LogError($"Lobby query failed: {e.Message}");
-            m_LastError = $"Query: {e.Message}";
-            return null;
+            LogDebugError($"Host setup failed: {e.Message}");
+            LogDebugError($"Stack trace: {e.StackTrace}");
+
+            if (e is NullReferenceException nre)
+            {
+                LogDebugError($"Null reference: {nre.Message}");
+            }
+
+            throw;
         }
     }
 
-    private async Task HeartbeatLobbyAsync()
-    {
-        while (_currentLobby != null)
-        {
-            try
-            {
-                await Task.Delay(TimeSpan.FromSeconds(LOBBY_HEARTBEAT_INTERVAL));
-                await LobbyService.Instance.SendHeartbeatPingAsync(_currentLobby.Id);
-                LogDebug("Lobby heartbeat successful");
-            }
-            catch (LobbyServiceException ex)
-            {
-                LogDebug($"Heartbeat failed: {ex.Reason} - {ex.Message}");
-                m_LastError = $"Heartbeat: {ex.Reason}";
-
-                if (ex.Reason == LobbyExceptionReason.LobbyNotFound &&
-                    NetworkManager.Singleton.IsHost)
-                {
-                    LogDebug("Attempting to recreate lobby...");
-                    await RecreateLobbyAsync();
-                }
-                else
-                {
-                    _currentLobby = null;
-                }
-            }
-            catch (Exception ex)
-            {
-                LogDebug($"Heartbeat exception: {ex.Message}");
-                m_LastError = $"Heartbeat: {ex.Message}";
-                _currentLobby = null;
-            }
-        }
-    }
-
-    private async Task RecreateLobbyAsync()
+    private void StartClient()
     {
         try
         {
-            LogDebug("Attempting to recreate lobby");
-            string joinCode = await CreateRelayAllocation();
+            // Disable auto-spawning
+            NetworkManager.Singleton.NetworkConfig.AutoSpawnPlayerPrefabClientSide = false;
 
-            _currentLobby = await LobbyService.Instance.CreateLobbyAsync(
-                "RecoveryLobby_" + UnityEngine.Random.Range(100, 999),
-                2,
-                new CreateLobbyOptions
-                {
-                    IsPrivate = false,
-                    Data = new Dictionary<string, DataObject>
-                    {
-                    { "joinCode", new DataObject(DataObject.VisibilityOptions.Public, joinCode) }
-                    }
-                });
+            if (!NetworkManager.Singleton.StartClient())
+            {
+                throw new Exception("Netcode failed to start client");
+            }
 
-            LogDebug($"Lobby recreated: {_currentLobby.Id}");
+            // Register scene load handler
+            NetworkManager.Singleton.SceneManager.OnLoadComplete += OnSceneLoaded;
         }
-        catch (Exception ex)
+        catch (Exception e)
         {
-            LogDebug($"Lobby recreation failed: {ex.Message}");
-            _currentLobby = null;
+            Debug.LogError($"Client setup failed: {e.Message}");
+            throw;
         }
     }
 
     #endregion
 
-    #region Connection Methods
-
-    public async Task<bool> StartClient(Lobby targetLobby)
-    {
-        try
-        {
-            string joinCode = targetLobby.Data["joinCode"].Value;
-            LogDebug($"Joining relay with code: {joinCode.Substring(0, 4)}...");
-
-            // Set connection payload
-            ConfigureConnectionPayload(joinCode);
-
-            // Join relay allocation with timeout
-            var joinTask = RelayService.Instance.JoinAllocationAsync(joinCode);
-            var completedTask = await Task.WhenAny(joinTask, Task.Delay(TimeSpan.FromSeconds(CONNECTION_TIMEOUT)));
-
-            if (completedTask != joinTask)
-            {
-                LogDebug("Relay join timed out");
-                return false;
-            }
-
-            JoinAllocation allocation = await joinTask;
-            LogDebug($"Relay joined in {(DateTime.Now - m_StartTime).TotalMilliseconds}ms");
-
-            // Disable auto-spawning
-            NetworkManager.Singleton.NetworkConfig.AutoSpawnPlayerPrefabClientSide = false;
-
-            // Add scene change handler
-            NetworkManager.Singleton.SceneManager.OnLoadComplete += OnSceneLoaded;
-
-            ConfigureClientTransport(allocation);
-
-            if (!NetworkManager.Singleton.StartClient())
-            {
-                Debug.LogError("Netcode failed to start client");
-                return false;
-            }
-
-            // Store joined lobby reference
-            _currentLobby = targetLobby;
-            m_MenuObject.SetActive(false);
-            StopStatusAnimation();
-            return true;
-        }
-        catch (RelayServiceException e)
-        {
-            LogDebug($"Relay join failed: {e.Reason} - {e.Message}");
-            m_LastError = $"RelayJoin: {e.Reason}";
-
-            // Remove stale lobby if we're the last player
-            if (e.Reason == RelayExceptionReason.JoinCodeNotFound)
-            {
-                LogDebug("Removing stale lobby reference");
-                _currentLobby = null;
-            }
-            return false;
-        }
-        catch (Exception e)
-        {
-            LogDebug($"Client connection failed: {e.Message}");
-            m_LastError = $"ClientConn: {e.Message}";
-            return false;
-        }
-    }
-
-    private void ConfigureConnectionPayload(string joinCode)
-    {
-        NetworkManager.Singleton.NetworkConfig.ConnectionData =
-            Encoding.ASCII.GetBytes(joinCode);
-        LogDebug($"Connection payload set: {joinCode.Substring(0, 4)}...");
-    }
-
-    public async Task<bool> StartHost()
-    {
-        try
-        {
-            string joinCode = await CreateRelayAllocation();
-
-            // Create lobby with join code
-            LogDebug("Creating lobby...");
-            m_LobbyCreateTime = DateTime.Now;
-
-            CreateLobbyOptions options = new CreateLobbyOptions
-            {
-                IsPrivate = false,
-                Data = new Dictionary<string, DataObject>
-                {
-                    { "joinCode", new DataObject(DataObject.VisibilityOptions.Public, joinCode) }
-                }
-            };
-
-            _currentLobby = await LobbyService.Instance.CreateLobbyAsync(
-                "Lobby_" + UnityEngine.Random.Range(100, 999),
-                2,
-                options
-            );
-
-            LogDebug($"Lobby created in {(DateTime.Now - m_LobbyCreateTime).TotalMilliseconds}ms");
-
-            //await HeartbeatLobbyAsync();
-
-            // Set connection payload
-            ConfigureConnectionPayload(joinCode);
-
-            // Disable auto-spawning
-            NetworkManager.Singleton.NetworkConfig.AutoSpawnPlayerPrefabClientSide = false;
-
-            // Enable connection approval
-            NetworkManager.Singleton.NetworkConfig.ConnectionApproval = true;
-            NetworkManager.Singleton.ConnectionApprovalCallback = ApprovalCheck;
-
-            // Add scene change handler
-            NetworkManager.Singleton.SceneManager.OnLoadComplete += OnSceneLoaded;
-
-            // Synchronized scene loading
-            NetworkManager.Singleton.SceneManager.LoadScene(
-                "GamePlay",
-                LoadSceneMode.Additive
-            );
-
-            if (!NetworkManager.Singleton.StartHost())
-            {
-                Debug.LogError("Netcode failed to start host");
-                await CleanupLobby();
-                return false;
-            }
-
-            m_MenuObject.SetActive(false);
-            StopStatusAnimation();
-            return true;
-        }
-        catch (RelayServiceException e)
-        {
-            LogDebug($"Relay creation failed: {e.Reason} - {e.Message}");
-            m_LastError = $"RelayCreate: {e.Reason}";
-            await CleanupLobby();
-            return false;
-        }
-        catch (Exception e)
-        {
-            LogDebug($"Host setup failed: {e.Message}");
-            m_LastError = $"HostSetup: {e.Message}";
-            await CleanupLobby();
-            return false;
-        }
-    }
-
-    private async Task<string> CreateRelayAllocation()
-    {
-        try
-        {
-            LogDebug("Creating relay allocation...");
-            m_RelayCreateTime = DateTime.Now;
-
-            // Create relay allocation with timeout
-            var allocationTask = RelayService.Instance.CreateAllocationAsync(2);
-            var completedTask = await Task.WhenAny(allocationTask, Task.Delay(TimeSpan.FromSeconds(CONNECTION_TIMEOUT)));
-
-            if (completedTask != allocationTask)
-            {
-                throw new TimeoutException("Relay creation timed out");
-            }
-
-            Allocation allocation = await allocationTask;
-            string joinCode = await RelayService.Instance.GetJoinCodeAsync(allocation.AllocationId);
-
-            LogDebug($"Relay created in {(DateTime.Now - m_RelayCreateTime).TotalMilliseconds}ms");
-            LogDebug($"Join code: {joinCode.Substring(0, 4)}...");
-
-            ConfigureHostTransport(allocation);
-            return joinCode;
-        }
-        catch (Exception ex)
-        {
-            LogDebug($"Relay allocation failed: {ex.Message}");
-            throw;
-        }
-    }
+    #region Scene and Player Management
 
     private async void OnSceneLoaded(ulong clientId, string sceneName, LoadSceneMode loadSceneMode)
     {
+        // Update UI for local player
+        if (clientId == NetworkManager.Singleton.LocalClientId)
+        {
+            if (m_MenuObject != null)
+            {
+                LogDebug("[UI] Hiding menu object");
+                m_MenuObject.SetActive(false);
+            }
+            else
+            {
+                LogDebugWarning("[UI] m_MenuObject is null - cannot hide menu");
+            }
+            StopStatusAnimation();
+        }
+
         if (sceneName != "GamePlay") return;
 
         try
         {
-            // Wait for scene to fully load
-            var scene = SceneManager.GetSceneByName("GamePlay");
-            if (!scene.isLoaded)
-            {
-                await Task.Delay(100);
-            }
-
-            SceneManager.SetActiveScene(scene);
-            LogDebug($"Scene loaded and set active: {scene.name}");
-
-            // Wait for LevelGenerator to be ready
-            await WaitForLevelGenAndSpawn(clientId);
-
+            // Set active scene for local client
             if (clientId == NetworkManager.Singleton.LocalClientId)
             {
-                m_MenuObject.SetActive(false);
-                LogDebug("Menu hidden for local player");
+                var scene = SceneManager.GetSceneByName("GamePlay");
+                if (!scene.isLoaded)
+                {
+                    await Task.Delay(100);
+                }
+
+                SceneManager.SetActiveScene(scene);
+                LogDebug($"Scene set active for client: {clientId}");
+            }
+
+            // Server: Spawn players only once when server loads the scene
+            if (NetworkManager.Singleton.IsServer &&
+                clientId == NetworkManager.Singleton.LocalClientId &&
+                !_playersSpawned)
+            {
+                LogDebug("Server loading scene - spawning players");
+                await WaitForLevelGenAndSpawnAll();
+                _playersSpawned = true; // Mark players as spawned
             }
         }
         catch (Exception ex)
@@ -616,19 +591,19 @@ public class MatchMakerManager : MonoBehaviour
         }
     }
 
-    private async Task WaitForLevelGenAndSpawn(ulong clientId)
+    private async Task WaitForLevelGenAndSpawnAll()
     {
-        int attempts = 0;
+        LogDebug("Host: Waiting for level generation...");
         LevelGenerator levelGen = null;
+        int attempts = 0;
 
-        while (attempts < 30) // 3 second timeout (30 * 100ms)
+        while (attempts < 30)
         {
             levelGen = FindFirstObjectByType<LevelGenerator>();
             if (levelGen != null && levelGen.levelGenerated)
             {
-                LogDebug("LevelGenerator found and level generated");
-                SpawnPlayerForClient(clientId);
-                return;
+                LogDebug("Level generation complete. Spawning players...");
+                break;
             }
 
             await Task.Delay(100);
@@ -636,17 +611,25 @@ public class MatchMakerManager : MonoBehaviour
             LogDebug($"Waiting for LevelGenerator... Attempt {attempts}");
         }
 
-        LogDebug("Timeout waiting for LevelGenerator");
+        if (levelGen == null || !levelGen.levelGenerated)
+        {
+            LogDebugError("Level generation failed or timed out");
+            return;
+        }
+
+        // Spawn players for all connected clients
+        foreach (ulong client in NetworkManager.Singleton.ConnectedClientsIds)
+        {
+            SpawnPlayerForClient(client);
+        }
     }
 
     private void SpawnPlayerForClient(ulong clientId)
     {
         if (!NetworkManager.Singleton.IsServer) return;
 
-        // Get spawn position
         Vector3 spawnPosition = GameController.Instance.model.spawnPoint.position;
 
-        // Spawn player prefab
         GameObject player = Instantiate(
             m_PlayerPrefab,
             spawnPosition,
@@ -657,50 +640,17 @@ public class MatchMakerManager : MonoBehaviour
         playerNetworkObject.SpawnAsPlayerObject(clientId, true);
 
         LogDebug($"Spawned player for client: {clientId}");
-
-        // Only activate controls for local player
-        if (clientId == NetworkManager.Singleton.LocalClientId)
-        {
-            m_PlayerControls.SetActive(true);
-        }
     }
 
     private void ApprovalCheck(
-    NetworkManager.ConnectionApprovalRequest request,
-    NetworkManager.ConnectionApprovalResponse response)
+        NetworkManager.ConnectionApprovalRequest request,
+        NetworkManager.ConnectionApprovalResponse response)
     {
         try
         {
             LogDebug($"Approval request from client: {request.ClientNetworkId}");
-
-            // Validate lobby exists
-            if (_currentLobby == null)
-            {
-                response.Approved = false;
-                response.Reason = "No active lobby";
-                LogDebug("Rejected: No active lobby");
-                return;
-            }
-
-            // Get tokens
-            string clientToken = Encoding.ASCII.GetString(request.Payload);
-            string serverToken = _currentLobby.Data["joinCode"].Value;
-
-            LogDebug($"ClientToken: {clientToken.Substring(0, 4)}... | ServerToken: {serverToken.Substring(0, 4)}...");
-
-            // Validate tokens
-            if (clientToken == serverToken)
-            {
-                response.Approved = true;
-                response.CreatePlayerObject = false;
-                LogDebug($"Approved client: {request.ClientNetworkId}");
-            }
-            else
-            {
-                response.Approved = false;
-                response.Reason = "Token mismatch";
-                LogDebug($"Rejected: Token mismatch");
-            }
+            response.Approved = true;
+            response.CreatePlayerObject = false;
         }
         catch (Exception ex)
         {
@@ -712,32 +662,6 @@ public class MatchMakerManager : MonoBehaviour
         {
             response.Pending = false;
         }
-    }
-
-    private void ConfigureHostTransport(Allocation allocation)
-    {
-        var transport = NetworkManager.Singleton.GetComponent<UnityTransport>();
-        transport.SetRelayServerData(
-            allocation.RelayServer.IpV4,
-            (ushort)allocation.RelayServer.Port,
-            allocation.AllocationIdBytes,
-            allocation.Key,
-            allocation.ConnectionData,
-            isSecure: true
-        );
-    }
-
-    private void ConfigureClientTransport(JoinAllocation allocation)
-    {
-        var transport = NetworkManager.Singleton.GetComponent<UnityTransport>();
-        transport.SetRelayServerData(
-            allocation.RelayServer.IpV4,
-            (ushort)allocation.RelayServer.Port,
-            allocation.AllocationIdBytes,
-            allocation.Key,
-            allocation.ConnectionData,
-            isSecure: true
-        );
     }
 
     #endregion
@@ -752,16 +676,28 @@ public class MatchMakerManager : MonoBehaviour
     void UpdateStatusText(string message)
     {
         StopStatusAnimation();
-        m_matchFindingStatusText.text = message;
-        m_matchFindingStatusText.gameObject.SetActive(true);
+        if (m_matchFindingStatusText != null)
+        {
+            m_matchFindingStatusText.text = message;
+            m_matchFindingStatusText.gameObject.SetActive(true);
+        }
     }
 
     void ReturnToMenuWithError(string error)
     {
         StopStatusAnimation();
-        m_matchFindingStatusText.text = error;
-        m_matchFindingStatusText.gameObject.SetActive(true);
-        m_MenuObject.SetActive(true);
+
+        if (m_matchFindingStatusText != null)
+        {
+            m_matchFindingStatusText.text = error;
+            m_matchFindingStatusText.gameObject.SetActive(true);
+        }
+
+        if (m_MenuObject != null)
+        {
+            m_MenuObject.SetActive(true);
+        }
+
         ManageButtons(true);
     }
 
@@ -769,41 +705,54 @@ public class MatchMakerManager : MonoBehaviour
     {
         string timestamp = DateTime.Now.ToString("HH:mm:ss.fff");
         string logEntry = $"[{timestamp}] {message}";
-
-        // Always log to console
         Debug.Log(logEntry);
 
-        // UI logging for editor
 #if UNITY_EDITOR
-        m_DebugText.text = logEntry + "\n" + m_DebugText.text;
-        if (m_DebugText.text.Length > 10000)
+        // Add null check for destroyed UI objects
+        if (m_DebugPanel.m_DebugText != null)
         {
-            m_DebugText.text = m_DebugText.text.Substring(0, 8000);
+            m_DebugPanel.m_DebugText.text = logEntry + "\n" + m_DebugPanel.m_DebugText.text;
+            if (m_DebugPanel.m_DebugText.text.Length > 10000)
+            {
+                m_DebugPanel.m_DebugText.text = m_DebugPanel.m_DebugText.text.Substring(0, 8000);
+            }
         }
 #endif
     }
 
+    private void LogDebugError(string message)
+    {
+        Debug.LogError(message);
+        LogDebug($"[ERROR] {message}");
+    }
+
+    private void LogDebugWarning(string message)
+    {
+        Debug.LogWarning(message);
+        LogDebug($"[WARNING] {message}");
+    }
+
     void UpdateAnalytics()
     {
+        if (m_DebugPanel.m_AnalyticsText == null) return;
+
         TimeSpan uptime = DateTime.Now - m_StartTime;
         string successRate = m_ConnectionAttempts > 0 ?
             $"{100 - (m_FailedConnections * 100 / m_ConnectionAttempts)}%" :
             "N/A";
 
-        m_AnalyticsText.text =
+        m_DebugPanel.m_AnalyticsText.text =
             $"Connections: {m_ConnectionAttempts}\n" +
             $"Failed: {m_FailedConnections}\n" +
             $"Success: {successRate}\n" +
             $"Uptime: {uptime:mm\\:ss}\n" +
-            $"Last Error: {m_LastError ?? "None"}\n" +
-            $"Current Lobby: {(_currentLobby?.Id.Substring(0, 8) ?? "None")}";
+            $"Last Error: {m_LastError ?? "None"}";
     }
 
     #endregion
 
     #region Admin Commands
 
-    // For testing in editor
     public void SimulateConnectionIssue()
     {
         if (NetworkManager.Singleton != null)
@@ -823,5 +772,4 @@ public class MatchMakerManager : MonoBehaviour
     }
 
     #endregion
-
 }

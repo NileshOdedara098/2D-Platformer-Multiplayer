@@ -42,14 +42,26 @@ namespace Platformer.Mechanics
         bool jump;
         Vector2 move;
         SpriteRenderer spriteRenderer;
-        internal Animator animator;
+        public Animator animator;
 
         public Bounds Bounds => collider2d.bounds;
 
         private NetworkVariable<int> direction = new NetworkVariable<int>(1, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+        private NetworkVariable<float> velocityX = new NetworkVariable<float>(0f, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+        private NetworkVariable<bool> grounded = new NetworkVariable<bool>(true, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+
         // Add NetworkVariables for critical state
-        public NetworkVariable<bool> netControlEnabled = new NetworkVariable<bool>();
-        public NetworkVariable<int> netHealth = new NetworkVariable<int>(3);
+        // Fixed NetworkVariable declaration
+        public NetworkVariable<bool> netControlEnabled = new NetworkVariable<bool>(
+            false,
+            NetworkVariableReadPermission.Everyone,
+            NetworkVariableWritePermission.Owner // Only server can write
+        );
+
+        public NetworkVariable<int> netHealth = new NetworkVariable<int>(1,
+            NetworkVariableReadPermission.Everyone,
+            NetworkVariableWritePermission.Owner // Only server can write
+        );
 
         // Replace controlEnabled with network-aware property
         public bool controlEnabled
@@ -80,8 +92,8 @@ namespace Platformer.Mechanics
             jumpAction = inputWrapper.Player.Jump;
 
             inputWrapper.Player.Enable();
-        }        
-       
+        }
+
         protected override void Update()
         {
             if (IsOwner && controlEnabled)
@@ -100,6 +112,16 @@ namespace Platformer.Mechanics
                     stopJump = true;
                     Schedule<PlayerStopJump>().player = this;
                 }
+
+                if (moveInput.x > 0.01f)
+                    direction.Value = 1;
+                else if (moveInput.x <= -0.01f)
+                    direction.Value = -1;
+
+                // Set valocity value
+                velocityX.Value = Mathf.Abs(velocity.x) / maxSpeed;
+                grounded.Value = IsGrounded;
+
             }
             else
             {
@@ -160,13 +182,13 @@ namespace Platformer.Mechanics
                 }
             }
 
-            if (move.x > 0.01f)
+            if (direction.Value >= 1)
                 spriteRenderer.flipX = false;
-            else if (move.x < -0.01f)
+            else if (direction.Value <= -1)
                 spriteRenderer.flipX = true;
 
-            animator.SetBool("grounded", IsGrounded);
-            animator.SetFloat("velocityX", Mathf.Abs(velocity.x) / maxSpeed);
+            animator.SetBool("grounded", grounded.Value);
+            animator.SetFloat("velocityX", velocityX.Value);
 
             targetVelocity = move * maxSpeed;
         }
@@ -182,11 +204,18 @@ namespace Platformer.Mechanics
 
         public override void OnNetworkSpawn()
         {
-            direction.OnValueChanged += OnStateChanged;
+            direction.OnValueChanged += On_Direction_StateChanged;
+            velocityX.OnValueChanged += On_velocityX_StateChanged;
+            grounded.OnValueChanged += On_grounded_StateChanged;
 
             // has the Authority to update the object.
             if (IsOwner)
             {
+                if (IsLocalPlayer)
+                {
+                    MatchMakerManager.Instance.m_PlayerControls.SetActive(true);
+                }
+
                 if (GameController.Instance != null)
                 {
                     GameController.Instance.model.player = this;
@@ -215,20 +244,27 @@ namespace Platformer.Mechanics
 
         public override void OnNetworkDespawn()
         {
-            direction.OnValueChanged -= OnStateChanged;
+            direction.OnValueChanged -= On_Direction_StateChanged;
+            velocityX.OnValueChanged -= On_velocityX_StateChanged;
+            grounded.OnValueChanged -= On_grounded_StateChanged;
         }
 
-        public void OnStateChanged(int previous, int current)
+        public void On_Direction_StateChanged(int previous, int current)
         {
-            // note: `State.Value` will be equal to `current` here
-            if (direction.Value > 0.01f)
-            {
+            if (direction.Value >= 1)
                 spriteRenderer.flipX = false;
-            }
-            else if (direction.Value < -0.01f)
-            {
+            else if (direction.Value <= -1)
                 spriteRenderer.flipX = true;
-            }
+        }
+
+        public void On_velocityX_StateChanged(float previous, float current)
+        {
+            animator.SetFloat("velocityX", velocityX.Value);
+        }
+
+        public void On_grounded_StateChanged(bool previous, bool current)
+        {
+            animator.SetBool("grounded", grounded.Value);
         }
 
         // Server-side health validation
