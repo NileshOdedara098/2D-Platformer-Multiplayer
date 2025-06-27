@@ -16,6 +16,6 @@ public class PlatformerJumpPad : MonoBehaviour
 
     void AddVelocity(PlayerController player)
     {
-        player.kinematic.velocity.y = verticalVelocity;
+        player.velocity.y = verticalVelocity;
     }
 }

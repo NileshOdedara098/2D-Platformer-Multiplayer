@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Unity.Netcode;
 using UnityEngine;
 
 
@@ -111,7 +112,18 @@ namespace Platformer.Core
             {
                 var ev = eventQueue.Pop();
                 var tick = ev.tick;
-                ev.ExecuteEvent();
+                // Set network context
+                ev.IsServer = NetworkManager.Singleton != null && NetworkManager.Singleton.IsServer;
+                if (NetworkManager.Singleton != null)
+                {
+                    ev.OwnerClientId = NetworkManager.Singleton.LocalClientId;
+                }
+
+                if (ev.ShouldExecuteLocally())
+                {
+                    ev.ExecuteEvent();
+                }
+
                 if (ev.tick > tick)
                 {
                     //event was rescheduled, so do not return it to the pool.

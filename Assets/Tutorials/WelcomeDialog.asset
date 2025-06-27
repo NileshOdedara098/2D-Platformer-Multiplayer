@@ -21,11 +21,11 @@ MonoBehaviour:
   m_Title:
     m_Untranslated: 2D Platformer
   m_Description:
-    m_Untranslated: "Make this platformer game your own! \n\nIn this project, you'll
-      find preloaded scenes, scripts, audio, tutorials, and more to inspire you and
-      help you start creating.\n\nNew to Unity? Quickstart your creation journey
-      with the step-by-step <b>Tutorials.</b>\n\nReady to create? Head straight to
-      the <b>Scene.</b>\n"
+    m_Untranslated: "Make your own platformer game! \n\nIn this project, you'll find
+      preloaded scenes, scripts, audio, tutorials, and more to inspire you and help
+      you start creating.\n\nNew to Unity? Quickstart your creation journey with
+      the step-by-step <b>Tutorials.</b>\n\nReady to create? Head straight to the
+      <b>Scene.</b>\n"
   m_Buttons:
   - Text:
       m_Untranslated: Load Scene

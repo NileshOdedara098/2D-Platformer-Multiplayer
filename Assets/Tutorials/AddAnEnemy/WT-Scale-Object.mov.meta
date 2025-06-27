@@ -1,5 +1,12 @@
 fileFormatVersion: 2
 guid: 7f3cef5e0a5454fda88c29f03c3615ab
+AssetOrigin:
+  serializedVersion: 1
+  productId: 151055
+  packageName: Platformer Microgame
+  packageVersion: 4.0
+  assetPath: Assets/Tutorials/AddAnEnemy/WT-Scale-Object.mov
+  uploadId: 683079
 VideoClipImporter:
   externalObjects: {}
   serializedVersion: 3

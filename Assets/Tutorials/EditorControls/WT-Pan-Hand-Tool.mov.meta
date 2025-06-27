@@ -1,5 +1,12 @@
 fileFormatVersion: 2
 guid: ada8f9a94a5564996b8ceae06318bae7
+AssetOrigin:
+  serializedVersion: 1
+  productId: 151055
+  packageName: Platformer Microgame
+  packageVersion: 4.0
+  assetPath: Assets/Tutorials/EditorControls/WT-Pan-Hand-Tool.mov
+  uploadId: 683079
 VideoClipImporter:
   externalObjects: {}
   serializedVersion: 3

@@ -1,5 +1,12 @@
 fileFormatVersion: 2
 guid: 92f8eeda406144c4080f5a1e1d0c7ccd
+AssetOrigin:
+  serializedVersion: 1
+  productId: 151055
+  packageName: Platformer Microgame
+  packageVersion: 4.0
+  assetPath: Assets/Tutorials/EditorControls/WT-Move-Object.mov
+  uploadId: 683079
 VideoClipImporter:
   externalObjects: {}
   serializedVersion: 3

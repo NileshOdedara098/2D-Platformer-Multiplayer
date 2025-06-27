@@ -1,5 +1,12 @@
 fileFormatVersion: 2
 guid: 5ac8547c1357e44ef84b3fdfda948b7f
+AssetOrigin:
+  serializedVersion: 1
+  productId: 151055
+  packageName: Platformer Microgame
+  packageVersion: 4.0
+  assetPath: Assets/Tutorials/AddAnEnemy/WT-Select-Prefab.mov
+  uploadId: 683079
 VideoClipImporter:
   externalObjects: {}
   serializedVersion: 3

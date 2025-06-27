@@ -1,6 +1,7 @@
 ﻿using System.Collections;
 using System.Collections.Generic;
 using Platformer.Core;
+using Platformer.Mechanics;
 using Platformer.Model;
 using UnityEngine;
 
@@ -11,17 +12,15 @@ namespace Platformer.Gameplay
     /// </summary>
     /// <typeparam name="PlayerDeath"></typeparam>
     public class PlayerDeath : Simulation.Event<PlayerDeath>
-    {
-        PlatformerModel model = Simulation.GetModel<PlatformerModel>();
-
+    {        
         public override void Execute()
         {
-            var player = model.player;
+            var player = GameController.Instance.model.player;
             if (player.health.IsAlive)
             {
                 player.health.Die();
-                model.virtualCamera.Follow = null;
-                model.virtualCamera.LookAt = null;
+                GameController.Instance.model.virtualCamera.Follow = null;
+                GameController.Instance.model.virtualCamera.LookAt = null;
                 // player.collider.enabled = false;
                 player.controlEnabled = false;
 

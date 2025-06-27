@@ -1,5 +1,12 @@
 fileFormatVersion: 2
 guid: 95df4ffa2c72c49f0b90fa2a68c3901b
+AssetOrigin:
+  serializedVersion: 1
+  productId: 151055
+  packageName: Platformer Microgame
+  packageVersion: 4.0
+  assetPath: Assets/Tutorials/EditorControls/WT-Select-Hand-Tool.mov
+  uploadId: 683079
 VideoClipImporter:
   externalObjects: {}
   serializedVersion: 3

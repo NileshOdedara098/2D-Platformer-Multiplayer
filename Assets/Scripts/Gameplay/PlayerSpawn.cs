@@ -8,23 +8,27 @@ namespace Platformer.Gameplay
     /// Fired when the player is spawned after dying.
     /// </summary>
     public class PlayerSpawn : Simulation.Event<PlayerSpawn>
-    {
-        PlatformerModel model = Simulation.GetModel<PlatformerModel>();
+    {       
+        public override bool ShouldExecuteLocally()
+        {
+            return this.IsOwnerClient(GameController.Instance.model.player.OwnerClientId); // Use extension method
+        }
 
         public override void Execute()
         {
-            var player = model.player;
+            var player = GameController.Instance.model.player;
             player.collider2d.enabled = true;
             player.controlEnabled = false;
             if (player.audioSource && player.respawnAudio)
                 player.audioSource.PlayOneShot(player.respawnAudio);
             player.health.Increment();
-            player.kinematic.Teleport(model.spawnPoint.transform.position);
+            player.Teleport(GameController.Instance.model.spawnPoint.transform.position);
             player.jumpState = PlayerController.JumpState.Grounded;
             player.animator.SetBool("dead", false);
-            model.virtualCamera.Follow = player.transform;
-            model.virtualCamera.LookAt = player.transform;
-            Simulation.Schedule<EnablePlayerInput>(2f);
+            GameController.Instance.model.virtualCamera.Follow = player.transform;
+            GameController.Instance.model.virtualCamera.LookAt = player.transform;
+            var enableInputEvent = Simulation.Schedule<EnablePlayerInput>(2f);
+            enableInputEvent.OwnerClientId = GameController.Instance.model.player.OwnerClientId; // Set ownership
         }
     }
 }

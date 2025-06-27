@@ -10,7 +10,7 @@ namespace Platformer.Mechanics
     /// </summary> 
     public class GameController : MonoBehaviour
     {
-        public static GameController Instance { get; private set; }
+        public static GameController Instance = null;
 
         //This model field is public and can be therefore be modified in the 
         //inspector.
@@ -22,7 +22,15 @@ namespace Platformer.Mechanics
 
         void OnEnable()
         {
-            Instance = this;
+            if (Instance == null)
+            {
+                Instance = this;
+                DontDestroyOnLoad(gameObject);
+            }
+            else
+            {
+                Destroy(gameObject);
+            }
         }
 
         void OnDisable()

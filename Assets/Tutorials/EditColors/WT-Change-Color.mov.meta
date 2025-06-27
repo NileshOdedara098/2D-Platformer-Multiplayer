@@ -1,5 +1,12 @@
 fileFormatVersion: 2
 guid: fbc1259bdf8db429a911dc146b3bd2d5
+AssetOrigin:
+  serializedVersion: 1
+  productId: 151055
+  packageName: Platformer Microgame
+  packageVersion: 4.0
+  assetPath: Assets/Tutorials/EditColors/WT-Change-Color.mov
+  uploadId: 683079
 VideoClipImporter:
   externalObjects: {}
   serializedVersion: 3

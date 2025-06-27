@@ -1,5 +1,6 @@
 ﻿using System.Collections;
 using System.Collections.Generic;
+using Unity.Netcode;
 using UnityEngine;
 
 namespace Platformer.Mechanics
@@ -7,7 +8,7 @@ namespace Platformer.Mechanics
     /// <summary>
     /// Implements game physics for some in game entity.
     /// </summary>
-    public class KinematicObject : MonoBehaviour
+    public class KinematicObject : NetworkBehaviour
     {
         /// <summary>
         /// The minimum normal (dot product) considered suitable for the entity sit on.
@@ -30,7 +31,7 @@ namespace Platformer.Mechanics
         /// <value></value>
         public bool IsGrounded { get; private set; }
 
-        public Vector2 targetVelocity;
+        protected Vector2 targetVelocity;
         protected Vector2 groundNormal;
         protected Rigidbody2D body;
         protected ContactFilter2D contactFilter;
@@ -78,7 +79,7 @@ namespace Platformer.Mechanics
 
         protected virtual void OnDisable()
         {
-            body.bodyType = RigidbodyType2D.Dynamic;
+            body.bodyType = RigidbodyType2D.Static;
         }
 
         protected virtual void Start()
@@ -86,7 +87,13 @@ namespace Platformer.Mechanics
             contactFilter.useTriggers = false;
             contactFilter.SetLayerMask(Physics2D.GetLayerCollisionMask(gameObject.layer));
             contactFilter.useLayerMask = true;
-        }       
+        }
+
+        protected virtual void Update()
+        {
+            targetVelocity = Vector2.zero;
+            ComputeVelocity();
+        }
 
         protected virtual void ComputeVelocity()
         {

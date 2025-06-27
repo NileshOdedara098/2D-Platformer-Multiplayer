@@ -14,9 +14,7 @@ namespace Platformer.Gameplay
     public class PlayerEnemyCollision : Simulation.Event<PlayerEnemyCollision>
     {
         public EnemyController enemy;
-        public PlayerController player;
-
-        PlatformerModel model = Simulation.GetModel<PlatformerModel>();
+        public PlayerController player;        
 
         public override void Execute()
         {
@@ -31,17 +29,17 @@ namespace Platformer.Gameplay
                     if (!enemyHealth.IsAlive)
                     {
                         Schedule<EnemyDeath>().enemy = enemy;
-                        player.kinematic.Bounce(2);
+                        player.Bounce(2);
                     }
                     else
                     {
-                        player.kinematic.Bounce(7);
+                        player.Bounce(7);
                     }
                 }
                 else
                 {
                     Schedule<EnemyDeath>().enemy = enemy;
-                    player.kinematic.Bounce(2);
+                    player.Bounce(2);
                 }
             }
             else

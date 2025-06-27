@@ -1,7 +1,7 @@
 fileFormatVersion: 2
 guid: 709ee11994a2f44658e5fc9887c45081
 timeCreated: 1510060957
-licenseType: Pro
+licenseType: Store
 MonoImporter:
   externalObjects: {}
   serializedVersion: 2
@@ -11,3 +11,10 @@ MonoImporter:
   userData: 
   assetBundleName: 
   assetBundleVariant: 
+AssetOrigin:
+  serializedVersion: 1
+  productId: 151055
+  packageName: Platformer Microgame
+  packageVersion: 4.0
+  assetPath: Assets/Scripts/Mechanics/PlayerController.cs
+  uploadId: 683079

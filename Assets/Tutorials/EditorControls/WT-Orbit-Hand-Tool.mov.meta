@@ -1,5 +1,12 @@
 fileFormatVersion: 2
 guid: 01ce4eaa9face4b46b9bdb9399032dcb
+AssetOrigin:
+  serializedVersion: 1
+  productId: 151055
+  packageName: Platformer Microgame
+  packageVersion: 4.0
+  assetPath: Assets/Tutorials/EditorControls/WT-Orbit-Hand-Tool.mov
+  uploadId: 683079
 VideoClipImporter:
   externalObjects: {}
   serializedVersion: 3

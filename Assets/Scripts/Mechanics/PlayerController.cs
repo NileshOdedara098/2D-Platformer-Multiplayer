@@ -1,9 +1,9 @@
-﻿using Platformer.Core;
+﻿using UnityEngine;
 using Platformer.Gameplay;
-using Platformer.Model;
-using Unity.Netcode;
-using UnityEngine;
 using static Platformer.Core.Simulation;
+using Platformer.Model;
+using Platformer.Core;
+using Unity.Netcode;
 
 namespace Platformer.Mechanics
 {
@@ -11,13 +11,11 @@ namespace Platformer.Mechanics
     /// This is the main class used to implement control of the player.
     /// It is a superset of the AnimationController class, but is inlined to allow for any kind of customisation.
     /// </summary>
-    public class PlayerController : NetworkBehaviour
+    public class PlayerController : KinematicObject
     {
         public AudioClip jumpAudio;
         public AudioClip respawnAudio;
         public AudioClip ouchAudio;
-
-        public KinematicObject kinematic;
 
         /// <summary>
         /// Max horizontal speed of the player.
@@ -35,34 +33,40 @@ namespace Platformer.Mechanics
         /*internal new*/
         public AudioSource audioSource;
         public Health health;
-        public bool controlEnabled = true;
 
         bool jump;
         Vector2 move;
         SpriteRenderer spriteRenderer;
         internal Animator animator;
-        readonly PlatformerModel model = Simulation.GetModel<PlatformerModel>();
 
         public Bounds Bounds => collider2d.bounds;
 
         private NetworkVariable<int> direction = new NetworkVariable<int>(1, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Owner);
+        // Add NetworkVariables for critical state
+        public NetworkVariable<bool> netControlEnabled = new NetworkVariable<bool>();
+        public NetworkVariable<int> netHealth = new NetworkVariable<int>(3);
+
+        // Replace controlEnabled with network-aware property
+        public bool controlEnabled
+        {
+            get => IsOwner ? _localControlEnabled : netControlEnabled.Value;
+            set
+            {
+                if (IsOwner) _localControlEnabled = value;
+                netControlEnabled.Value = value;
+            }
+        }
+        private bool _localControlEnabled;
 
         void Awake()
         {
-            health = GetComponent<Health>();
-            audioSource = GetComponent<AudioSource>();
-            collider2d = GetComponent<Collider2D>();
             spriteRenderer = GetComponent<SpriteRenderer>();
             animator = GetComponent<Animator>();
         }
 
-        private void Update()
+        protected override void Update()
         {
-            // IsOwner will also work in a distributed-authoritative scenario as the owner 
-            // has the Authority to update the object.
-            if (!IsOwner || !IsSpawned) return;
-
-            if (controlEnabled)
+            if (IsOwner && controlEnabled)
             {
                 move.x = Input.GetAxis("Horizontal");
                 if (jumpState == JumpState.Grounded && Input.GetButtonDown("Jump"))
@@ -78,8 +82,7 @@ namespace Platformer.Mechanics
                 move.x = 0;
             }
             UpdateJumpState();
-            kinematic.targetVelocity = Vector2.zero;
-            ComputeVelocity();
+            base.Update();
         }
 
         void UpdateJumpState()
@@ -93,14 +96,14 @@ namespace Platformer.Mechanics
                     stopJump = false;
                     break;
                 case JumpState.Jumping:
-                    if (!kinematic.IsGrounded)
+                    if (!IsGrounded)
                     {
                         Schedule<PlayerJumped>().player = this;
                         jumpState = JumpState.InFlight;
                     }
                     break;
                 case JumpState.InFlight:
-                    if (kinematic.IsGrounded)
+                    if (IsGrounded)
                     {
                         Schedule<PlayerLanded>().player = this;
                         jumpState = JumpState.Landed;
@@ -112,37 +115,31 @@ namespace Platformer.Mechanics
             }
         }
 
-        private void ComputeVelocity()
+        protected override void ComputeVelocity()
         {
-            if (jump && kinematic.IsGrounded)
+            if (jump && IsGrounded)
             {
-                kinematic.velocity.y = jumpTakeOffSpeed * model.jumpModifier;
+                velocity.y = jumpTakeOffSpeed * GameController.Instance.model.jumpModifier;
                 jump = false;
             }
             else if (stopJump)
             {
                 stopJump = false;
-                if (kinematic.velocity.y > 0)
+                if (velocity.y > 0)
                 {
-                    kinematic.velocity.y = kinematic.velocity.y * model.jumpDeceleration;
+                    velocity.y = velocity.y * GameController.Instance.model.jumpDeceleration;
                 }
             }
 
             if (move.x > 0.01f)
-            {
                 spriteRenderer.flipX = false;
-                direction.Value = 1;
-            }
             else if (move.x < -0.01f)
-            {
                 spriteRenderer.flipX = true;
-                direction.Value = -1;
-            }
 
-            animator.SetBool("grounded", kinematic.IsGrounded);
-            animator.SetFloat("velocityX", Mathf.Abs(kinematic.velocity.x) / maxSpeed);
+            animator.SetBool("grounded", IsGrounded);
+            animator.SetFloat("velocityX", Mathf.Abs(velocity.x) / maxSpeed);
 
-            kinematic.targetVelocity = move * maxSpeed;
+            targetVelocity = move * maxSpeed;
         }
 
         public enum JumpState
@@ -161,20 +158,17 @@ namespace Platformer.Mechanics
             // has the Authority to update the object.
             if (IsOwner)
             {
-                GameController.Instance.model.player = this;
+                if (GameController.Instance != null)
+                {
+                    GameController.Instance.model.player = this;
+                }
+                else
+                {
+                    Debug.Log("GameController Instance null");
+                }
 
-                var player = model.player;
-                player.collider2d.enabled = true;
-                player.controlEnabled = false;
-                if (player.audioSource && player.respawnAudio)
-                    player.audioSource.PlayOneShot(player.respawnAudio);
-                player.health.Increment();
-                player.kinematic.Teleport(model.spawnPoint.transform.position);
-                player.jumpState = PlayerController.JumpState.Grounded;
-                player.animator.SetBool("dead", false);
-                model.virtualCamera.Follow = player.transform;
-                model.virtualCamera.LookAt = player.transform;
-                Simulation.Schedule<EnablePlayerInput>(2f);
+                var spawnEvent = Simulation.Schedule<PlayerSpawn>(0);
+                spawnEvent.OwnerClientId = OwnerClientId; // Set ownership context
 
                 if (spriteRenderer != null)
                 {
@@ -206,6 +200,28 @@ namespace Platformer.Mechanics
             {
                 spriteRenderer.flipX = true;
             }
+        }
+
+        // Server-side health validation
+        [ServerRpc]
+        public void TakeDamageServerRpc()
+        {
+            if (netHealth.Value > 0) netHealth.Value--;
+            if (netHealth.Value <= 0) RespawnServerRpc();
+        }
+
+        [ServerRpc]
+        private void RespawnServerRpc()
+        {
+            netHealth.Value = 3;
+            RespawnClientRpc(GameController.Instance.model.spawnPoint.transform.position);
+        }
+
+        [ClientRpc]
+        private void RespawnClientRpc(Vector3 position)
+        {
+            Teleport(position);
+            // Local effects
         }
 
     }
