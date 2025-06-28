@@ -83,7 +83,6 @@ namespace Platformer.Mechanics
         {
             if (IsOwner && ControlEnabled)
             {
-                // Add this check at the start
                 if (MatchMakerManager.Instance != null && MatchMakerManager.Instance._gameEnded)
                     return;
 
@@ -91,10 +90,12 @@ namespace Platformer.Mechanics
                 Vector2 moveInput = moveAction.ReadValue<Vector2>();
                 move.x = moveInput.x;
 
+                // FIX: Proper jump input handling
                 bool jumpPressed = jumpAction.triggered && jumpAction.ReadValue<float>() > 0.5f;
-                bool jumpReleased = jumpAction.triggered && jumpAction.ReadValue<float>() < 0.5f;
+                bool jumpReleased = !jumpAction.triggered || jumpAction.ReadValue<float>() < 0.5f;
 
-                if (jumpState == JumpState.Grounded && jumpPressed)
+                // FIX: Use IsGrounded instead of jumpState for jump initiation
+                if (IsGrounded && jumpPressed)
                     jumpState = JumpState.PrepareToJump;
                 else if (jumpReleased)
                 {
@@ -104,18 +105,17 @@ namespace Platformer.Mechanics
 
                 if (moveInput.x > 0.01f)
                     direction.Value = 1;
-                else if (moveInput.x <= -0.01f)
+                else if (moveInput.x < -0.01f)
                     direction.Value = -1;
 
-                // Set valocity value
                 velocityX.Value = Mathf.Abs(velocity.x) / maxSpeed;
                 grounded.Value = IsGrounded;
-
             }
             else
             {
                 move.x = 0;
             }
+
             UpdateJumpState();
             base.Update();
         }
@@ -151,6 +151,7 @@ namespace Platformer.Mechanics
                     }
                     break;
                 case JumpState.Landed:
+                    // FIX: Properly transition to Grounded state
                     jumpState = JumpState.Grounded;
                     break;
             }

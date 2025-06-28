@@ -194,6 +194,56 @@
             "eventType": "Refresh",
             "details": "Found 0 lobbies",
             "lobbyCount": 0
+        },
+        {
+            "eventType": "Authentication",
+            "details": "Success",
+            "lobbyCount": 0
+        },
+        {
+            "eventType": "Refresh",
+            "details": "Found 1 lobbies",
+            "lobbyCount": 1
+        },
+        {
+            "eventType": "MassDelete",
+            "details": "Deleted 0 lobbies",
+            "lobbyCount": 1
+        },
+        {
+            "eventType": "Refresh",
+            "details": "Found 1 lobbies",
+            "lobbyCount": 1
+        },
+        {
+            "eventType": "MassDelete",
+            "details": "Deleted 0 lobbies",
+            "lobbyCount": 1
+        },
+        {
+            "eventType": "Refresh",
+            "details": "Found 1 lobbies",
+            "lobbyCount": 1
+        },
+        {
+            "eventType": "Refresh",
+            "details": "Found 0 lobbies",
+            "lobbyCount": 0
+        },
+        {
+            "eventType": "Refresh",
+            "details": "Found 0 lobbies",
+            "lobbyCount": 0
+        },
+        {
+            "eventType": "Refresh",
+            "details": "Found 0 lobbies",
+            "lobbyCount": 0
+        },
+        {
+            "eventType": "Refresh",
+            "details": "Found 0 lobbies",
+            "lobbyCount": 0
         }
     ],
     "totalDeletes": 0,
