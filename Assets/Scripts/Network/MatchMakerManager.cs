@@ -36,7 +36,7 @@ public class MatchMakerManager : MonoBehaviour
     [SerializeField] private GameObject m_PlayerControlsPrefab;
 
     [HideInInspector] public GameObject m_PlayerControls;
-    [SerializeField] GameObject m_MenuObject;
+    [SerializeField] Canvas m_MenuObject;
     [SerializeField] Button m_StartButton;
     [SerializeField] Text m_matchFindingStatusText;
 
@@ -58,6 +58,8 @@ public class MatchMakerManager : MonoBehaviour
     // Add this variable to track player spawning
     private bool _playersSpawned = false;
     private bool _waitingForPlayers = false;
+    // Add new variable
+    public bool _gameEnded = false;
 
     #endregion
 
@@ -177,13 +179,14 @@ public class MatchMakerManager : MonoBehaviour
 
     private void OnClientDisconnected(ulong clientId)
     {
+        if (_gameEnded) return; // Skip if game already ended
         if (clientId != NetworkManager.Singleton.LocalClientId) return;
 
         Debug.Log("Disconnected from server");
         NetworkManager.Singleton.Shutdown();
 
         // Return to menu
-        m_MenuObject.SetActive(true);
+        m_MenuObject.enabled = (true);
         ManageButtons(true);
         UpdateStatusText("Connection lost. Try again.");
         m_FailedConnections++;
@@ -549,7 +552,7 @@ public class MatchMakerManager : MonoBehaviour
             if (m_MenuObject != null)
             {
                 LogDebug("[UI] Hiding menu object");
-                m_MenuObject.SetActive(false);
+                m_MenuObject.enabled = (false);
             }
             else
             {
@@ -668,6 +671,57 @@ public class MatchMakerManager : MonoBehaviour
 
     #region UI Methods
 
+    // Add this method
+    [ClientRpc]
+    public void HandleGameEndClientRpc(ulong winnerId)
+    {
+        if (_gameEnded) return;
+        _gameEnded = true;
+
+        bool isWinner = (NetworkManager.Singleton.LocalClientId == winnerId);
+        StartCoroutine(ShowGameResult(isWinner, 3f));
+        StartCoroutine(ReturnToMenuAfterDelay(10f));
+    }
+
+    private IEnumerator ShowGameResult(bool isWinner, float delay)
+    {
+        yield return new WaitForSeconds(delay);
+
+        // Show menu with result text
+        m_MenuObject.enabled = (true);
+
+        UpdateStatusText(isWinner ? "You Win!!!" : "You Lose!!!");
+
+        // Disable play button
+        ManageButtons(false);
+    }
+
+    private IEnumerator ReturnToMenuAfterDelay(float delay)
+    {
+        yield return new WaitForSeconds(delay);
+
+        // Shutdown network
+        if (NetworkManager.Singleton != null)
+        {
+            NetworkManager.Singleton.Shutdown();
+        }
+
+        // Reload main menu
+        SceneManager.LoadScene(0);
+
+        // Reset state
+        ResetAfterGameEnd();
+    }
+
+    private void ResetAfterGameEnd()
+    {
+        _gameEnded = false;
+        _playersSpawned = false;
+        _waitingForPlayers = false;
+        ManageButtons(true);
+        m_matchFindingStatusText.gameObject.SetActive(false);
+    }
+
     void ManageButtons(bool state)
     {
         m_StartButton.gameObject.SetActive(state);
@@ -695,7 +749,7 @@ public class MatchMakerManager : MonoBehaviour
 
         if (m_MenuObject != null)
         {
-            m_MenuObject.SetActive(true);
+            m_MenuObject.enabled = (true);
         }
 
         ManageButtons(true);

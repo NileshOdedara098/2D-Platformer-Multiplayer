@@ -83,6 +83,10 @@ namespace Platformer.Mechanics
         {
             if (IsOwner && ControlEnabled)
             {
+                // Add this check at the start
+                if (MatchMakerManager.Instance != null && MatchMakerManager.Instance._gameEnded)
+                    return;
+
                 // Get input from New Input System
                 Vector2 moveInput = moveAction.ReadValue<Vector2>();
                 move.x = moveInput.x;
@@ -118,6 +122,7 @@ namespace Platformer.Mechanics
 
         void OnDestroy()
         {
+            inputWrapper?.Disable();
             inputWrapper?.Dispose(); // Disposes the InputActionAsset and avoids memory leak
         }
 

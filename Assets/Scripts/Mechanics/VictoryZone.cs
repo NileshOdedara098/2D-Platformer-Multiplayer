@@ -1,3 +1,4 @@
+// VictoryZone.cs
 using UnityEngine;
 using Unity.Netcode;
 using Platformer.Mechanics;
@@ -13,6 +14,9 @@ public class VictoryZone : NetworkBehaviour
         {
             // Notify all clients about victory
             VictoryClientRpc(player.OwnerClientId);
+
+            // Notify MatchMakerManager to handle game end
+            MatchMakerManager.Instance.HandleGameEndClientRpc(player.OwnerClientId);
         }
     }
 
@@ -22,7 +26,7 @@ public class VictoryZone : NetworkBehaviour
         PlayerController localPlayer = NetworkManager.Singleton.LocalClient?.PlayerObject?.GetComponent<PlayerController>();
         if (localPlayer != null)
         {
-            localPlayer.netControlEnabled.Value = false;
+            localPlayer.netControlEnabled.Value = false;            
             if (localPlayer.OwnerClientId == winnerId)
             {
                 localPlayer.animator.SetTrigger("victory");

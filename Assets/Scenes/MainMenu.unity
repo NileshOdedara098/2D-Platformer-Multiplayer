@@ -411,9 +411,10 @@ MonoBehaviour:
   m_PlayerControlsPrefab: {fileID: 1872661607860561851, guid: f7d964e3aa8ec594fa65cbfe0052bc02,
     type: 3}
   m_PlayerControls: {fileID: 0}
-  m_MenuObject: {fileID: 131710648}
+  m_MenuObject: {fileID: 131710652}
   m_StartButton: {fileID: 1975964086}
   m_matchFindingStatusText: {fileID: 485194434}
+  _gameEnded: 0
 --- !u!1001 &147844362
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -1641,6 +1642,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7804c522061bd4c558b5008952406407, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  ShowTopMostFoldoutHeaderGroup: 1
   model:
     virtualCamera: {fileID: 1946717928}
     player: {fileID: 0}

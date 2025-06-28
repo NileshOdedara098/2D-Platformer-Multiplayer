@@ -1147,15 +1147,15 @@ MonoBehaviour:
   minSeconds: 60
   maxSeconds: 70
   playerSpeed: 3
+  minSafeLanding: 2
   jumpTakeOffSpeed: 3
-  platformMinHeight: 1
-  platformMaxHeight: 3
+  platformMinHeight: 2
+  platformMaxHeight: 4
   cloudFrequency: 0.025
   plantFrequency: 0.09
   mountainFrequency: 0.025
   cloudTile: {fileID: 11400000, guid: 216e1d3fb32f7bc48a7a754adcfca76f, type: 2}
   plantTile: {fileID: 11400000, guid: ca038d30e63673a458203d4a31573d95, type: 2}
-  spawnPoint: {fileID: 0}
   endGoal: {fileID: 0}
   endGoalPrefab: {fileID: 329432951956061888, guid: 6caa5dadef8dd1e4db3b00b12c7daa86,
     type: 3}
