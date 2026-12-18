@@ -1,35 +1,21 @@
-// VictoryZone.cs
+using Platformer.Gameplay;
 using UnityEngine;
-using Unity.Netcode;
-using Platformer.Mechanics;
+using static Platformer.Core.Simulation;
 
-public class VictoryZone : NetworkBehaviour
+namespace Platformer.Mechanics
 {
-    void OnTriggerEnter2D(Collider2D collider)
+    /// <summary>
+    /// Marks a trigger as a VictoryZone, usually used to end the current game level.
+    /// </summary>
+    public class VictoryZone : MonoBehaviour
     {
-        if (!IsServer) return;
-
-        var player = collider.GetComponent<PlayerController>();
-        if (player != null)
+        void OnTriggerEnter2D(Collider2D collider)
         {
-            // Notify all clients about victory
-            VictoryClientRpc(player.OwnerClientId);
-
-            // Notify MatchMakerManager to handle game end
-            MatchMakerManager.Instance.HandleGameEndClientRpc(player.OwnerClientId);
-        }
-    }
-
-    [ClientRpc]
-    private void VictoryClientRpc(ulong winnerId)
-    {
-        PlayerController localPlayer = NetworkManager.Singleton.LocalClient?.PlayerObject?.GetComponent<PlayerController>();
-        if (localPlayer != null)
-        {
-            localPlayer.netControlEnabled.Value = false;            
-            if (localPlayer.OwnerClientId == winnerId)
+            var p = collider.gameObject.GetComponent<PlayerController>();
+            if (p != null)
             {
-                localPlayer.animator.SetTrigger("victory");
+                var ev = Schedule<PlayerEnteredVictoryZone>();
+                ev.victoryZone = this;
             }
         }
     }

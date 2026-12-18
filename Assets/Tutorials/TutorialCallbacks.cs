@@ -1,5 +1,5 @@
 ﻿using UnityEngine;
-using Unity.Tutorials.Core.Editor;
+
 using UnityEditor;
 
 namespace Unity.Tutorials
@@ -15,7 +15,7 @@ namespace Unity.Tutorials
         /// Selects a GameObject in the scene, marking it as the active object for selection
         /// </summary>
         /// <param name="futureObjectReference"></param>
-        public void SelectSpawnedGameObject(FutureObjectReference futureObjectReference)
+        public void SelectSpawnedGameObject(Unity.Tutorials.Editor.FutureObjectReference futureObjectReference)
         {
             if (futureObjectReference.SceneObjectReference == null) { return; }
             SelectGameObject(futureObjectReference.SceneObjectReference.ReferencedObjectAsGameObject);
@@ -51,9 +51,9 @@ namespace Unity.Tutorials
             Tools.current = Tool.Rotate;
         }
 
-        public void StartTutorial(Tutorial tutorial)
+        public void StartTutorial(Unity.Tutorials.Editor.Tutorial tutorial)
         {
-            TutorialManager.Instance.StartTutorial(tutorial);
+            //TutorialManager.Instance.StartTutorial(tutorial);
         }
     }
 }

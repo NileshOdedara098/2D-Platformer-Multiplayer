@@ -1,9 +1,7 @@
 fileFormatVersion: 2
 guid: f7ada0af4f174f0694ca6a487b8f543d
 ShaderImporter:
-  externalObjects: {}
   defaultTextures: []
-  nonModifiableTextures: []
   userData: 
   assetBundleName: 
   assetBundleVariant: 
@@ -13,4 +11,4 @@ AssetOrigin:
   packageName: Platformer Microgame
   packageVersion: 4.0
   assetPath: Assets/TextMesh Pro/Resources/Shaders/TMP_SDF-Surface.shader
-  uploadId: 683079
+  uploadId: 857006

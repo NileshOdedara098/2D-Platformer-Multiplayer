@@ -12,7 +12,9 @@ namespace Platformer.Gameplay
     public class PlayerTokenCollision : Simulation.Event<PlayerTokenCollision>
     {
         public PlayerController player;
-        public TokenInstance token;        
+        public TokenInstance token;
+
+        PlatformerModel model = Simulation.GetModel<PlatformerModel>();
 
         public override void Execute()
         {

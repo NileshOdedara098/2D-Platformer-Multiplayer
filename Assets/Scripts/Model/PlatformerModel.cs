@@ -1,5 +1,4 @@
 using Platformer.Mechanics;
-using Unity.Cinemachine;
 using UnityEngine;
 
 namespace Platformer.Model
@@ -15,7 +14,7 @@ namespace Platformer.Model
         /// <summary>
         /// The virtual camera in the scene.
         /// </summary>
-        public CinemachineCamera virtualCamera;
+        public Unity.Cinemachine.CinemachineVirtualCamera virtualCamera;
 
         /// <summary>
         /// The main component which controls the player sprite, controlled 

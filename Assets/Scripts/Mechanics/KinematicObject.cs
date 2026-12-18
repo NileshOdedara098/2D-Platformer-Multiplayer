@@ -1,6 +1,5 @@
 ﻿using System.Collections;
 using System.Collections.Generic;
-using Unity.Netcode;
 using UnityEngine;
 
 namespace Platformer.Mechanics
@@ -8,7 +7,7 @@ namespace Platformer.Mechanics
     /// <summary>
     /// Implements game physics for some in game entity.
     /// </summary>
-    public class KinematicObject : NetworkBehaviour
+    public class KinematicObject : MonoBehaviour
     {
         /// <summary>
         /// The minimum normal (dot product) considered suitable for the entity sit on.
@@ -74,12 +73,12 @@ namespace Platformer.Mechanics
         protected virtual void OnEnable()
         {
             body = GetComponent<Rigidbody2D>();
-            body.bodyType = RigidbodyType2D.Kinematic;
+            body.isKinematic = true;
         }
 
         protected virtual void OnDisable()
         {
-            body.bodyType = RigidbodyType2D.Static;
+            body.isKinematic = false;
         }
 
         protected virtual void Start()
