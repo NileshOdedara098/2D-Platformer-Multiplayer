@@ -1,5 +1,6 @@
 using Platformer.Core;
 using Platformer.Model;
+using Unity.Netcode;
 using UnityEngine;
 
 namespace Platformer.Mechanics
@@ -8,7 +9,7 @@ namespace Platformer.Mechanics
     /// This class exposes the the game model in the inspector, and ticks the
     /// simulation.
     /// </summary> 
-    public class GameController : MonoBehaviour
+    public class GameController : NetworkBehaviour
     {
         public static GameController Instance { get; private set; }
 
@@ -22,7 +23,19 @@ namespace Platformer.Mechanics
 
         void OnEnable()
         {
-            Instance = this;
+            if (Instance == null)
+            {
+                Instance = this;
+                // Only persist if we're in a networked session
+                if (NetworkManager.Singleton != null)
+                {
+                    DontDestroyOnLoad(gameObject);
+                }
+            }
+            else
+            {
+                Destroy(gameObject);
+            }
         }
 
         void OnDisable()
@@ -33,6 +46,28 @@ namespace Platformer.Mechanics
         void Update()
         {
             if (Instance == this) Simulation.Tick();
+        }
+
+        public void HandleGameCompletion(ulong winnerId)
+        {
+            if (IsServer)
+            {
+                PlayerWonClientRpc(winnerId);
+            }
+        }
+
+        [ClientRpc]
+        private void PlayerWonClientRpc(ulong winnerId)
+        {
+            PlayerController localPlayer = NetworkManager.Singleton.LocalClient?.PlayerObject?.GetComponent<PlayerController>();
+            if (localPlayer != null)
+            {
+                localPlayer.netControlEnabled.Value = false;
+                if (localPlayer.OwnerClientId == winnerId)
+                {
+                    localPlayer.animator.SetTrigger("victory");
+                }
+            }
         }
     }
 }

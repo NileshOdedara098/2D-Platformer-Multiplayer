@@ -1,0 +1,47 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 15024, guid: 0000000000000000e000000000000000, type: 0}
+  m_Name: Multiplayer Play Mode
+  m_EditorClassIdentifier: UnityEditor.MultiplayerModule.dll::Unity.Multiplayer.PlayMode.Editor.OrchestratedScenario
+  m_Description: 
+  m_EnableEditors: 1
+  m_MainEditorInstance:
+    Name: Editor
+    <CorrespondingNodeId>k__BackingField: 
+    m_Nodes: []
+    m_Role: 1
+    m_PlayerTag: 
+    m_InitialScene: {fileID: 0}
+    PlayerInstanceIndex: 0
+  m_EditorInstances: []
+  m_LocalInstances: []
+  m_SerializedVersion: 2
+  m_Settings:
+    m_ControllersHash:
+      serializedVersion: 2
+      Hash: e01b0ecc8bf9621c393d81c8500bfb42
+    m_InstanceItems:
+    - rid: 1665918862467530878
+    m_ScenarioItems: []
+  references:
+    version: 2
+    RefIds:
+    - rid: 1665918862467530878
+      type: {class: 'PlayModeControllerItem`2[[Unity.Multiplayer.PlayMode.Editor.MainEditorController, UnityEditor.MultiplayerModule],[Unity.Multiplayer.PlayMode.Editor.MainEditorController/InstanceSettings, UnityEditor.MultiplayerModule]]', ns: Unity.Multiplayer.PlayMode.Editor, asm: UnityEditor.MultiplayerModule}
+      data:
+        m_Id: ddd0bbbe8f14438d8820d3013ca3a398
+        m_Name: Main Editor
+        m_Settings:
+          PlayerTag: 
+          RoleMask: 3
+          InitialScene: {fileID: 0}
+        m_Decorators: []

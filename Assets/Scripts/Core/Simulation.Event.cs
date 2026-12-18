@@ -30,6 +30,23 @@ namespace Platformer.Core
                     Execute();
             }
 
+            // Add network context properties
+            public bool IsServer { get; set; }
+            public ulong OwnerClientId { get; set; }
+
+            // Implement proper owner check
+            public bool IsOwnerClient(ulong clientId)
+            {
+                return OwnerClientId == clientId;
+            }
+
+            // Add network awareness
+            public virtual bool ShouldExecuteLocally()
+            {
+                // Default: Execute only on owner client and server
+                return IsServer || IsOwnerClient(OwnerClientId);
+            }
+
             /// <summary>
             /// This method is generally used to set references to null when required.
             /// It is automatically called by the Simulation when an event has completed.
