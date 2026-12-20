@@ -624,6 +624,7 @@ public class LobbyManagerWindow : EditorWindow
         public bool isLocked;
         public bool hasPassword;
         public List<Player> players;
+        [System.NonSerialized, JsonProperty("data")]
         public Dictionary<string, DataObject> data;
         public string hostId;
         public string created;
@@ -637,6 +638,7 @@ public class LobbyManagerWindow : EditorWindow
         public string id;
         public PlayerProfile profile;
         public string connectionInfo;
+        [System.NonSerialized, JsonProperty("data")]
         public Dictionary<string, PlayerDataObject> data;
         public string allocationId;
         public string joined;

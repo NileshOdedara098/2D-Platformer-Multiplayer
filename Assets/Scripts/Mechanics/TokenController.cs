@@ -21,7 +21,7 @@ namespace Platformer.Mechanics
         [ContextMenu("Find All Tokens")]
         void FindAllTokensInScene()
         {
-            tokens = UnityEngine.Object.FindObjectsOfType<TokenInstance>();
+            tokens = UnityEngine.Object.FindObjectsByType<TokenInstance>();
         }
 
         void Awake()

@@ -1,9 +1,7 @@
 using System.Collections.Generic;
-using Unity.Mathematics;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.Tilemaps;
-using Random = UnityEngine.Random;
 
 public class LevelGenerator : NetworkBehaviour
 {
@@ -77,9 +75,10 @@ public class LevelGenerator : NetworkBehaviour
         ClearAllTilemaps();
     }
 
-    private void OnDestroy()
+    public override void OnDestroy()
     {
         ClearAllTilemaps();
+        base.OnDestroy();
     }
 
     #endregion
