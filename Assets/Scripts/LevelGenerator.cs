@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using Platformer.Movement;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.Tilemaps;
@@ -34,6 +35,8 @@ public class LevelGenerator : NetworkBehaviour
     private System.Random sysRandom; // Add this line
 
     [Header("Player Physics")]
+    [Tooltip("Shared MovementConfig asset driving exact reachability queries for gaps and platforms.")]
+    public MovementConfig movementConfig;
     public float jumpTakeOffSpeed = 7f;
 
     [Header("Platform Rules")]
@@ -131,7 +134,8 @@ public class LevelGenerator : NetworkBehaviour
         groundTiles.Clear();
 
         // Use sysRandom for all calculations
-        levelLength = Mathf.RoundToInt(Mathf.Lerp(minSeconds, maxSeconds, (float)sysRandom.NextDouble()) * playerSpeed);
+        float effectiveSpeed = movementConfig != null ? movementConfig.maxMoveSpeed : playerSpeed;
+        levelLength = Mathf.RoundToInt(Mathf.Lerp(minSeconds, maxSeconds, (float)sysRandom.NextDouble()) * effectiveSpeed);
         int currentX = 0;
         currentY = 0;
 
@@ -293,15 +297,27 @@ public class LevelGenerator : NetworkBehaviour
 
     void GenerateGap(ref int currentX, int difficulty)
     {
-        float playerSpeed = this.playerSpeed;
-        float jumpPower = jumpTakeOffSpeed;
-        float gravity = Mathf.Abs(Physics2D.gravity.y);
+        Vector2 cellSize = GetCellSize();
+        float maxJumpDistanceWorld;
 
-        float maxJumpDistance = playerSpeed * (2 * jumpPower / gravity);
-        float maxGap = Mathf.Min(maxJumpDistance * 0.85f, 4);
-        float minGap = Mathf.Min(maxJumpDistance * 0.4f, 2);
+        if (movementConfig != null)
+        {
+            maxJumpDistanceWorld = movementConfig.GetMaxHorizontalJumpDistance(Time.fixedDeltaTime, includeCoyoteTime: false);
+        }
+        else
+        {
+            float gravity = Mathf.Abs(Physics2D.gravity.y);
+            maxJumpDistanceWorld = playerSpeed * (2f * jumpTakeOffSpeed / gravity);
+        }
 
-        int gapWidth = RandomRange((int)minGap, (int)maxGap);
+        float maxJumpDistanceTiles = maxJumpDistanceWorld / cellSize.x;
+        float maxGap = Mathf.Min(maxJumpDistanceTiles * 0.8f, difficulty == 2 ? 4f : 3f);
+        float minGap = Mathf.Min(maxJumpDistanceTiles * 0.35f, 2f);
+
+        int maxGapInt = Mathf.Max(1, Mathf.FloorToInt(maxGap));
+        int minGapInt = Mathf.Clamp(Mathf.FloorToInt(minGap), 1, maxGapInt);
+
+        int gapWidth = RandomRange(minGapInt, maxGapInt + 1);
         gapWidth = Mathf.Clamp(gapWidth, 1, difficulty == 2 ? 4 : 3);
 
         // Ensure we don't go past level end
@@ -318,8 +334,19 @@ public class LevelGenerator : NetworkBehaviour
 
     void GenerateFloatingPlatform(ref int currentX, int difficulty)
     {
+        Vector2 cellSize = GetCellSize();
+        int maxReachableTiles = platformMaxHeight;
+
+        if (movementConfig != null)
+        {
+            float maxJumpHeightWorld = movementConfig.GetMaxJumpHeight(Time.fixedDeltaTime);
+            // Reserve 15% safety margin so players never have to pixel-perfect jump onto platforms.
+            maxReachableTiles = Mathf.Max(platformMinHeight, Mathf.FloorToInt((maxJumpHeightWorld * 0.85f) / cellSize.y));
+        }
+
+        int effectiveMaxHeight = Mathf.Min(platformMaxHeight, maxReachableTiles);
         int platformWidth = Mathf.Clamp(RandomRange(2, 4) + difficulty, 2, 5);
-        int platformHeight = Mathf.Clamp(RandomRange(platformMinHeight, platformMaxHeight), platformMinHeight, platformMaxHeight);
+        int platformHeight = Mathf.Clamp(RandomRange(platformMinHeight, effectiveMaxHeight + 1), platformMinHeight, effectiveMaxHeight);
         int platformY = currentY + platformHeight;
 
         // Entry support
@@ -349,6 +376,16 @@ public class LevelGenerator : NetworkBehaviour
         }
 
         PlacePlatformDecorations(currentX - platformWidth, platformY, platformWidth);
+    }
+
+    private Vector2 GetCellSize()
+    {
+        if (groundTilemap != null && groundTilemap.layoutGrid != null)
+        {
+            Vector3 cs = groundTilemap.layoutGrid.cellSize;
+            return new Vector2(Mathf.Max(0.01f, Mathf.Abs(cs.x)), Mathf.Max(0.01f, Mathf.Abs(cs.y)));
+        }
+        return Vector2.one;
     }
 
     void GenerateElevatedSection(ref int currentX, int difficulty)

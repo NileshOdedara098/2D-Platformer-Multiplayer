@@ -91,11 +91,15 @@ MonoBehaviour:
   gravityModifier: 0.9
   velocity: {x: 0, y: 0}
   playerInput: {fileID: 0}
+  movementConfig: {fileID: 11400000, guid: 077bcc057dffd8143bd297e92ff63d70, type: 2}
+  collisionMask:
+    serializedVersion: 2
+    m_Bits: 0
   jumpAudio: {fileID: 8300000, guid: 67975c08d56ceb147bad38572d805aa8, type: 3}
   respawnAudio: {fileID: 8300000, guid: e18959d46b63f3c4c8cc020a433cf848, type: 3}
   ouchAudio: {fileID: 8300000, guid: 6c05149e5a2fba64ba172e25a61074b7, type: 3}
-  maxSpeed: 3
-  jumpTakeOffSpeed: 5
+  maxSpeed: 4.2
+  jumpTakeOffSpeed: 10.882353
   jumpState: 0
   collider2d: {fileID: 1824045667}
   audioSource: {fileID: 8509783501685719824}
@@ -205,7 +209,7 @@ Rigidbody2D:
   m_LinearDamping: 0
   m_AngularDamping: 0.05
   m_GravityScale: 1
-  m_Material: {fileID: 0}
+  m_Material: {fileID: 6200000, guid: ab20d62b0f7a3204e85a3ed4011eb99b, type: 2}
   m_IncludeLayers:
     serializedVersion: 2
     m_Bits: 0
@@ -336,7 +340,7 @@ BoxCollider2D:
   m_Enabled: 1
   serializedVersion: 3
   m_Density: 1
-  m_Material: {fileID: 0}
+  m_Material: {fileID: 6200000, guid: ab20d62b0f7a3204e85a3ed4011eb99b, type: 2}
   m_IncludeLayers:
     serializedVersion: 2
     m_Bits: 0

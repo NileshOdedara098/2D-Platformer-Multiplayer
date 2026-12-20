@@ -1,0 +1,40 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7a29d492e92c03949ab364cf9b65484b, type: 3}
+  m_Name: DefaultMovementConfig
+  m_EditorClassIdentifier: Assembly-CSharp::Platformer.Movement.MovementConfig
+  maxMoveSpeed: 4.2
+  groundAcceleration: 48
+  groundDeceleration: 56
+  groundTurnAcceleration: 85
+  airAcceleration: 32
+  airDeceleration: 18
+  airTurnAcceleration: 48
+  moveDeadzone: 0.05
+  jumpHeight: 1.85
+  timeToApex: 0.34
+  jumpCutVelocityMultiplier: 0.45
+  fallGravityMultiplier: 1.65
+  lowJumpMultiplier: 2.2
+  apexVelocityThreshold: 0.9
+  apexGravityMultiplier: 0.9
+  maxFallSpeed: 14
+  coyoteTicks: 6
+  jumpBufferTicks: 7
+  minGroundNormalY: 0.65
+  minCeilingNormalY: 0.65
+  skinWidth: 0.01
+  minMoveDistance: 0.0005
+  cornerCorrectionMaxDistance: 0.09
+  cornerCorrectionSteps: 4
+  maxDepenetrationPerTick: 0.1
+  referenceFixedDeltaTime: 0.02

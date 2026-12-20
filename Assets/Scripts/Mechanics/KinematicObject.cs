@@ -1,22 +1,22 @@
-﻿using System.Collections;
-using System.Collections.Generic;
-using Unity.Netcode;
+﻿using Unity.Netcode;
 using UnityEngine;
 
 namespace Platformer.Mechanics
 {
     /// <summary>
-    /// Implements game physics for some in game entity.
+    /// Implements kinematic 2D physics for in-game entities (such as enemies driven by
+    /// <see cref="AnimationController"/>). Fixed for zero wall-snagging, clamped skin-width
+    /// depenetration, airborne ground-normal resets, and explicit fixedDeltaTime stepping.
     /// </summary>
     public class KinematicObject : NetworkBehaviour
     {
         /// <summary>
-        /// The minimum normal (dot product) considered suitable for the entity sit on.
+        /// The minimum normal (dot product) considered suitable for the entity to stand on.
         /// </summary>
         public float minGroundNormalY = .65f;
 
         /// <summary>
-        /// A custom gravity coefficient applied to this entity.
+        /// A custom gravity coefficient applied to this entity when falling.
         /// </summary>
         public float gravityModifier = 1f;
 
@@ -26,13 +26,12 @@ namespace Platformer.Mechanics
         public Vector2 velocity;
 
         /// <summary>
-        /// Is the entity currently sitting on a surface?
+        /// Is the entity currently sitting on a walkable surface?
         /// </summary>
-        /// <value></value>
-        public bool IsGrounded { get; private set; }
+        public bool IsGrounded { get; protected set; }
 
         protected Vector2 targetVelocity;
-        protected Vector2 groundNormal;
+        protected Vector2 groundNormal = Vector2.up;
         protected Rigidbody2D body;
         protected ContactFilter2D contactFilter;
         protected RaycastHit2D[] hitBuffer = new RaycastHit2D[16];
@@ -40,46 +39,52 @@ namespace Platformer.Mechanics
         protected const float minMoveDistance = 0.001f;
         protected const float shellRadius = 0.01f;
 
-
         /// <summary>
         /// Bounce the object's vertical velocity.
         /// </summary>
-        /// <param name="value"></param>
-        public void Bounce(float value)
+        public virtual void Bounce(float value)
         {
             velocity.y = value;
         }
 
         /// <summary>
-        /// Bounce the objects velocity in a direction.
+        /// Bounce the object's velocity in a direction.
         /// </summary>
-        /// <param name="dir"></param>
-        public void Bounce(Vector2 dir)
+        public virtual void Bounce(Vector2 dir)
         {
             velocity.y = dir.y;
             velocity.x = dir.x;
         }
 
         /// <summary>
-        /// Teleport to some position.
+        /// Teleport immediately to a world position and clear velocity.
         /// </summary>
-        /// <param name="position"></param>
-        public void Teleport(Vector3 position)
+        public virtual void Teleport(Vector3 position)
         {
-            body.position = position;
-            velocity *= 0;
-            body.linearVelocity *= 0;
+            if (body != null)
+            {
+                body.position = position;
+                body.linearVelocity = Vector2.zero;
+            }
+            else
+            {
+                transform.position = position;
+            }
+            velocity = Vector2.zero;
+            groundNormal = Vector2.up;
         }
 
         protected virtual void OnEnable()
         {
             body = GetComponent<Rigidbody2D>();
-            body.bodyType = RigidbodyType2D.Kinematic;
+            if (body != null)
+                body.bodyType = RigidbodyType2D.Kinematic;
         }
 
         protected virtual void OnDisable()
         {
-            body.bodyType = RigidbodyType2D.Static;
+            if (body != null)
+                body.bodyType = RigidbodyType2D.Static;
         }
 
         protected virtual void Start()
@@ -97,81 +102,87 @@ namespace Platformer.Mechanics
 
         protected virtual void ComputeVelocity()
         {
-
         }
 
         protected virtual void FixedUpdate()
         {
-            //if already falling, fall faster than the jump speed, otherwise use normal gravity.
-            if (velocity.y < 0)
-                velocity += gravityModifier * Physics2D.gravity * Time.deltaTime;
+            float fixedDt = Time.fixedDeltaTime;
+
+            if (velocity.y < 0f)
+                velocity += gravityModifier * Physics2D.gravity * fixedDt;
             else
-                velocity += Physics2D.gravity * Time.deltaTime;
+                velocity += Physics2D.gravity * fixedDt;
 
             velocity.x = targetVelocity.x;
 
+            bool wasGrounded = IsGrounded;
             IsGrounded = false;
 
-            var deltaPosition = velocity * Time.deltaTime;
+            Vector2 deltaPosition = velocity * fixedDt;
+            Vector2 moveAlongGround = wasGrounded && groundNormal.y > minGroundNormalY
+                ? new Vector2(groundNormal.y, -groundNormal.x).normalized
+                : Vector2.right;
 
-            var moveAlongGround = new Vector2(groundNormal.y, -groundNormal.x);
+            PerformMovement(moveAlongGround * deltaPosition.x, false);
+            PerformMovement(Vector2.up * deltaPosition.y, true);
 
-            var move = moveAlongGround * deltaPosition.x;
-
-            PerformMovement(move, false);
-
-            move = Vector2.up * deltaPosition.y;
-
-            PerformMovement(move, true);
-
+            if (!IsGrounded)
+                groundNormal = Vector2.up;
         }
 
         void PerformMovement(Vector2 move, bool yMovement)
         {
-            var distance = move.magnitude;
+            float distance = move.magnitude;
 
             if (distance > minMoveDistance)
             {
-                //check if we hit anything in current direction of travel
-                var count = body.Cast(move, contactFilter, hitBuffer, distance + shellRadius);
-                for (var i = 0; i < count; i++)
+                Vector2 dir = move / distance;
+                int count = body.Cast(dir, contactFilter, hitBuffer, distance + shellRadius);
+                for (int i = 0; i < count; i++)
                 {
-                    var currentNormal = hitBuffer[i].normal;
+                    Vector2 currentNormal = hitBuffer[i].normal;
 
-                    //is this surface flat enough to land on?
                     if (currentNormal.y > minGroundNormalY)
                     {
                         IsGrounded = true;
-                        // if moving up, change the groundNormal to new surface normal.
                         if (yMovement)
                         {
                             groundNormal = currentNormal;
-                            currentNormal.x = 0;
+                            currentNormal.x = 0f;
                         }
                     }
+
                     if (IsGrounded)
                     {
-                        //how much of our velocity aligns with surface normal?
-                        var projection = Vector2.Dot(velocity, currentNormal);
-                        if (projection < 0)
+                        float projection = Vector2.Dot(velocity, currentNormal);
+                        if (projection < 0f)
                         {
-                            //slower velocity if moving against the normal (up a hill).
-                            velocity = velocity - projection * currentNormal;
+                            velocity -= projection * currentNormal;
                         }
                     }
                     else
                     {
-                        //We are airborne, but hit something, so cancel vertical up and horizontal velocity.
-                        velocity.x *= 0;
-                        velocity.y = Mathf.Min(velocity.y, 0);
+                        // Anti-snag fix: only cancel the velocity component moving INTO the surface normal.
+                        // Vertical wall contacts must never kill upward jump velocity.
+                        if (Mathf.Abs(currentNormal.x) > 0.5f && currentNormal.y > -minGroundNormalY)
+                        {
+                            if (velocity.x * currentNormal.x < 0f)
+                                velocity.x = 0f;
+                        }
+                        else if (currentNormal.y < -minGroundNormalY && velocity.y > 0f)
+                        {
+                            velocity.y = 0f;
+                        }
                     }
-                    //remove shellDistance from actual move distance.
-                    var modifiedDistance = hitBuffer[i].distance - shellRadius;
+
+                    // Clamp >= 0 so small skin overlaps never push the entity backward.
+                    float modifiedDistance = Mathf.Max(0f, hitBuffer[i].distance - shellRadius);
                     distance = modifiedDistance < distance ? modifiedDistance : distance;
                 }
-            }
-            body.position = body.position + move.normalized * distance;
-        }
 
+                if (distance > 0f)
+                    body.position += dir * distance;
+            }
+        }
     }
 }
