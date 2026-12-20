@@ -1549,8 +1549,9 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 7804c522061bd4c558b5008952406407, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  ShowTopMostFoldoutHeaderGroup: 1
   model:
-    virtualCamera: {fileID: 0}
+    virtualCamera: {fileID: 1946717928}
     player: {fileID: 0}
     spawnPoint: {fileID: 421228357}
     jumpModifier: 1.5
