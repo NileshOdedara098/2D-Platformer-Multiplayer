@@ -30,12 +30,18 @@ namespace Platformer.Mechanics
         internal int frame = 0;
         internal bool collected = false;
 
+        /// <summary>
+        /// Optional networked hook invoked when the local player collects this token.
+        /// Wired by LevelGenerator to broadcast collection via NetworkList.
+        /// </summary>
+        public System.Action<int> onCollectedCallback;
+
         void Awake()
         {
             _renderer = GetComponent<SpriteRenderer>();
-            if (randomAnimationStartTime)
-                frame = Random.Range(0, sprites.Length);
             sprites = idleAnimation;
+            if (randomAnimationStartTime && sprites != null && sprites.Length > 0)
+                frame = Random.Range(0, sprites.Length);
         }
 
         void OnTriggerEnter2D(Collider2D other)
@@ -49,15 +55,31 @@ namespace Platformer.Mechanics
         void OnPlayerEnter(PlayerController player)
         {
             if (collected) return;
-            //disable the gameObject and remove it from the controller update list.
+            ApplyCollectedVisuals(playSound: true, player: player);
+            onCollectedCallback?.Invoke(tokenIndex);
+        }
+
+        /// <summary>
+        /// Applies pickup animation/state deterministically (called locally and from network sync).
+        /// </summary>
+        public void ApplyCollectedVisuals(bool playSound = true, PlayerController player = null)
+        {
+            if (collected) return;
             frame = 0;
-            sprites = collectedAnimation;
-            if (controller != null)
-                collected = true;
-            //send an event into the gameplay system to perform some behaviour.
-            var ev = Schedule<PlayerTokenCollision>();
-            ev.token = this;
-            ev.player = player;
+            sprites = collectedAnimation != null && collectedAnimation.Length > 0 ? collectedAnimation : idleAnimation;
+            collected = true;
+
+            if (controller == null)
+            {
+                gameObject.SetActive(false);
+            }
+
+            if (playSound && tokenCollectAudio != null)
+            {
+                var ev = Schedule<PlayerTokenCollision>();
+                ev.token = this;
+                ev.player = player;
+            }
         }
     }
 }

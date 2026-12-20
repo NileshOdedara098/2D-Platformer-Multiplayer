@@ -83,22 +83,35 @@ public class LevelGenerator : NetworkBehaviour
 
     // Network variables
     public NetworkVariable<int> levelSeed = new NetworkVariable<int>();
+    public readonly NetworkList<int> collectedTokenIndices = new NetworkList<int>();
     public bool levelGenerated = false;
 
-    // Runtime state for the 4-pass pipeline
+    // Runtime state for the 6-pass pipeline
     private readonly LevelTerrainMap terrainMap = new();
     private readonly List<PropAnchorCandidate> candidateBuffer = new();
     private readonly Dictionary<LevelRenderLayer, Transform> layerPropContainers = new();
     private readonly HashSet<string> warnedColliderRules = new();
+    private readonly List<TokenInstance> spawnedTokens = new();
+    private readonly List<EnemyController> spawnedEnemies = new();
+    private readonly List<Vector2Int> plannedEnemySpans = new();
+    private ReachabilityReport lastVerificationReport;
     private int totalPropsPlaced;
     private int totalParallaxPlaced;
     private int totalTokensPlaced;
+    private int totalEnemiesPlaced;
+    private int staticEnemyCount;
+    private int patrollingEnemyCount;
     private int lastSeedUsed;
 
     public int LastSeedUsed => lastSeedUsed;
     public int TotalPropsPlaced => totalPropsPlaced;
     public int TotalParallaxPlaced => totalParallaxPlaced;
     public int TotalTokensPlaced => totalTokensPlaced;
+    public int TotalEnemiesPlaced => totalEnemiesPlaced;
+    public int StaticEnemyCount => staticEnemyCount;
+    public int PatrollingEnemyCount => patrollingEnemyCount;
+    public ReachabilityReport LastVerificationReport => lastVerificationReport;
+    public bool LastReachabilityPassed => lastVerificationReport == null || lastVerificationReport.passed;
     public int FloatingPlatformCount => terrainMap.floatingPlatforms.Count;
     public int GapCount => terrainMap.gaps.Count;
     public int FlatSpanCount => terrainMap.surfaceSpans.Count;
@@ -130,12 +143,16 @@ public class LevelGenerator : NetworkBehaviour
 
     public override void OnNetworkSpawn()
     {
+        collectedTokenIndices.OnListChanged += OnCollectedTokensChanged;
+
         if (IsServer)
         {
+            collectedTokenIndices.Clear();
             var seedRng = new System.Random((int)System.DateTime.Now.Ticks);
             int seed = seedRng.Next();
-            levelSeed.Value = seed;
             GenerateLevel(seed);
+            // Publish the verified winning seed so all clients generate the exact same layout on try 1.
+            levelSeed.Value = lastSeedUsed;
         }
         else
         {
@@ -150,12 +167,41 @@ public class LevelGenerator : NetworkBehaviour
     public override void OnNetworkDespawn()
     {
         levelSeed.OnValueChanged -= OnSeedChanged;
+        collectedTokenIndices.OnListChanged -= OnCollectedTokensChanged;
         base.OnNetworkDespawn();
     }
 
     private void OnSeedChanged(int _, int newSeed)
     {
         GenerateLevel(newSeed);
+    }
+
+    private void OnCollectedTokensChanged(NetworkListEvent<int> changeEvent)
+    {
+        if (changeEvent.Type == NetworkListEvent<int>.EventType.Add)
+        {
+            ApplyTokenCollectedByIndex(changeEvent.Value);
+        }
+    }
+
+    private void ApplyTokenCollectedByIndex(int tokenIndex)
+    {
+        if (tokenIndex < 0 || tokenIndex >= spawnedTokens.Count) return;
+        TokenInstance tok = spawnedTokens[tokenIndex];
+        if (tok != null && !tok.collected)
+        {
+            tok.ApplyCollectedVisuals(playSound: false);
+        }
+    }
+
+    [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+    public void NotifyTokenCollectedServerRpc(int tokenIndex)
+    {
+        if (tokenIndex < 0 || tokenIndex >= spawnedTokens.Count) return;
+        if (!collectedTokenIndices.Contains(tokenIndex))
+        {
+            collectedTokenIndices.Add(tokenIndex);
+        }
     }
 
     #endregion
@@ -190,46 +236,105 @@ public class LevelGenerator : NetworkBehaviour
     {
         if (levelGenerated) return;
         levelGenerated = true;
-        lastSeedUsed = seed;
 
-        sysRandom = new System.Random(seed);
-        InitializeDifficulty();
-        ClearAllTilemaps();
-        terrainMap.Clear();
-        warnedColliderRules.Clear();
-        totalPropsPlaced = 0;
-        totalParallaxPlaced = 0;
-        totalTokensPlaced = 0;
+        ReachabilitySettings verifyCfg = styleProfile != null ? styleProfile.reachabilityVerification : null;
+        bool shouldVerify = verifyCfg != null && verifyCfg.enabled;
+        // Clients trust the verified seed published by the server; server & offline previews run retry loop.
+        bool canRetry = shouldVerify && (!IsSpawned || IsServer);
+        int maxAttempts = canRetry ? Mathf.Max(1, verifyCfg.maxGenerationAttempts) : 1;
 
-        ApplyLayerStylingFromProfile();
-
-        // Pass 1: Deterministic Traversal Skeleton (physics-validated against MovementConfig)
-        int startAreaMaxX;
-        int goalAreaMinX;
-        Pass1_BuildTraversalSkeleton(out startAreaMaxX, out goalAreaMinX);
-        terrainMap.BuildSurfaceSpans(startAreaMaxX, goalAreaMinX);
-
-        // Mirror ground top coordinates into the legacy public list for MatchMakerManager & debug tools.
-        groundTiles.AddRange(terrainMap.groundTopCells);
-
-        // Pass 2: Terrain Skinning, Auto-Tiling & Recessed Valley Silhouettes
-        Pass2_SkinTerrain();
-
-        // Pass 3: Context-Aware Prop Dressing (Poisson spacing, anchor+accent clusters, edge safety)
-        Pass3_DressContextualProps();
-
-        // Pass 4: Parallax Background Bands & Foreground Framing
-        Pass4_PopulateParallaxAndFraming();
-
-        // Pass 5: Deterministic Collectible Token Arcs over gaps & floating platforms
-        Pass5_PopulateTokenArcs();
-
-        RefreshAllTilemapBounds();
-
-        if (IsNetworkServerListening())
+        for (int attempt = 0; attempt < maxAttempts; attempt++)
         {
-            SpawnEndGoal();
+            int candidateSeed = attempt == 0 ? seed : unchecked(seed + attempt * 7919);
+            lastSeedUsed = candidateSeed;
+
+            sysRandom = new System.Random(candidateSeed);
+            InitializeDifficulty();
+            ClearAllTilemaps();
+            terrainMap.Clear();
+            warnedColliderRules.Clear();
+            plannedEnemySpans.Clear();
+            totalPropsPlaced = 0;
+            totalParallaxPlaced = 0;
+            totalTokensPlaced = 0;
+            totalEnemiesPlaced = 0;
+            staticEnemyCount = 0;
+            patrollingEnemyCount = 0;
+
+            ApplyLayerStylingFromProfile();
+
+            // Pass 1: Deterministic Traversal Skeleton (physics-validated against MovementConfig)
+            int startAreaMaxX;
+            int goalAreaMinX;
+            Pass1_BuildTraversalSkeleton(out startAreaMaxX, out goalAreaMinX);
+            terrainMap.BuildSurfaceSpans(startAreaMaxX, goalAreaMinX);
+
+            // Mirror ground top coordinates into the legacy public list for MatchMakerManager & debug tools.
+            groundTiles.AddRange(terrainMap.groundTopCells);
+
+            // Pre-plan enemy spans before verification so clearance is checked before committing!
+            List<EnemyPlacementPlan> enemyPlans = PlanEnemies();
+            for (int e = 0; e < enemyPlans.Count; e++)
+            {
+                plannedEnemySpans.Add(new Vector2Int(enemyPlans[e].spanWidthCells, enemyPlans[e].hasClearance ? 1 : 0));
+            }
+
+            if (shouldVerify)
+            {
+                lastVerificationReport = VerifyCurrentLevel();
+                lastVerificationReport.attemptsUsed = attempt + 1;
+                if (!lastVerificationReport.passed && attempt < maxAttempts - 1)
+                {
+                    Debug.LogWarning($"[LevelGenerator] Seed {candidateSeed} failed reachability check ({lastVerificationReport.failureReason}). Retrying...");
+                    continue;
+                }
+            }
+            else
+            {
+                lastVerificationReport = null;
+            }
+
+            // Pass 2: Terrain Skinning, Auto-Tiling & Recessed Valley Silhouettes
+            Pass2_SkinTerrain();
+
+            // Pass 3: Context-Aware Prop Dressing (Poisson spacing, anchor+accent clusters, edge safety)
+            Pass3_DressContextualProps();
+
+            // Pass 4: Parallax Background Bands & Foreground Framing
+            Pass4_PopulateParallaxAndFraming();
+
+            // Pass 5: Deterministic Collectible Token Arcs over gaps & floating platforms (synced via NetworkList)
+            Pass5_PopulateTokenArcs();
+
+            // Pass 6: Static & Patrolling Enemies (networked on server, previewed cleanly in EditMode)
+            Pass6_SpawnEnemies(enemyPlans);
+
+            RefreshAllTilemapBounds();
+
+            if (IsNetworkServerListening())
+            {
+                SpawnEndGoal();
+            }
+            break;
         }
+    }
+
+    /// <summary>
+    /// Runs player-movement math simulation across the current terrain map to verify
+    /// that every gap, step, floating platform, and enemy span is fairly traversable.
+    /// </summary>
+    public ReachabilityReport VerifyCurrentLevel()
+    {
+        ReachabilitySettings cfg = styleProfile != null ? styleProfile.reachabilityVerification : null;
+        float dt = Application.isPlaying ? Time.fixedDeltaTime : (movementConfig != null ? movementConfig.referenceFixedDeltaTime : 0.02f);
+        lastVerificationReport = LevelReachabilityVerifier.Verify(
+            terrainMap,
+            movementConfig,
+            GetCellSize(),
+            dt,
+            cfg,
+            plannedEnemySpans);
+        return lastVerificationReport;
     }
 
     #endregion
@@ -1286,12 +1391,232 @@ public class LevelGenerator : NetworkBehaviour
             }
         }
 
+        spawnedTokens.Clear();
+        spawnedTokens.AddRange(spawned);
         totalTokensPlaced = spawned.Count;
+
         if (tokenController != null)
         {
             tokenController.RegisterTokens(spawned.ToArray());
         }
+
+        // Wire networked collection sync and replay already-collected indices (late-join safe).
+        for (int i = 0; i < spawnedTokens.Count; i++)
+        {
+            TokenInstance tok = spawnedTokens[i];
+            if (tok == null) continue;
+            tok.tokenIndex = i;
+            tok.onCollectedCallback = idx =>
+            {
+                if (IsSpawned)
+                {
+                    if (IsServer)
+                    {
+                        if (!collectedTokenIndices.Contains(idx))
+                            collectedTokenIndices.Add(idx);
+                    }
+                    else
+                    {
+                        NotifyTokenCollectedServerRpc(idx);
+                    }
+                }
+            };
+        }
+
+        if (IsSpawned && collectedTokenIndices.Count > 0)
+        {
+            for (int i = 0; i < collectedTokenIndices.Count; i++)
+            {
+                ApplyTokenCollectedByIndex(collectedTokenIndices[i]);
+            }
+        }
     }
+
+    #region Pass 6: Static & Patrolling Networked Enemies
+
+    private readonly struct EnemyPlacementPlan
+    {
+        public readonly Vector3 spawnWorld;
+        public readonly bool isPatrolling;
+        public readonly Vector2 patrolStart;
+        public readonly Vector2 patrolEnd;
+        public readonly float speed;
+        public readonly int spanWidthCells;
+        public readonly bool hasClearance;
+
+        public EnemyPlacementPlan(
+            Vector3 spawnWorld,
+            bool isPatrolling,
+            Vector2 patrolStart,
+            Vector2 patrolEnd,
+            float speed,
+            int spanWidthCells,
+            bool hasClearance)
+        {
+            this.spawnWorld = spawnWorld;
+            this.isPatrolling = isPatrolling;
+            this.patrolStart = patrolStart;
+            this.patrolEnd = patrolEnd;
+            this.speed = speed;
+            this.spanWidthCells = spanWidthCells;
+            this.hasClearance = hasClearance;
+        }
+    }
+
+    private List<EnemyPlacementPlan> PlanEnemies()
+    {
+        var plans = new List<EnemyPlacementPlan>();
+        if (styleProfile == null || styleProfile.enemies == null || groundTilemap == null) return plans;
+        EnemySpawnSettings cfg = styleProfile.enemies;
+        if (!cfg.enabled || cfg.enemyPrefab == null || cfg.maxEnemies <= 0) return plans;
+
+        int minE = Mathf.Clamp(cfg.minEnemies, 0, cfg.maxEnemies);
+        int targetCount = RandomRange(minE, cfg.maxEnemies + 1);
+        if (targetCount <= 0) return plans;
+
+        // Gather eligible wide flat ground spans away from spawn & goal.
+        var eligible = new List<SurfaceSpan>();
+        for (int i = 0; i < terrainMap.surfaceSpans.Count; i++)
+        {
+            SurfaceSpan s = terrainMap.surfaceSpans[i];
+            if (s.isFloating || s.isStartArea || s.isGoalArea || s.isRampStep) continue;
+            if (s.Width < cfg.minSpanWidthCells) continue;
+
+            int midX = (s.startX + s.endX) / 2;
+            if (Mathf.Abs(midX - terrainMap.spawnX) < cfg.minDistanceFromSpawnCells) continue;
+            if (terrainMap.hasGoalAnchor && Mathf.Abs(midX - terrainMap.goalX) < cfg.minDistanceFromGoalCells) continue;
+            eligible.Add(s);
+        }
+
+        if (eligible.Count == 0) return plans;
+
+        // Compute enemy foot-to-pivot vertical offset from prefab SpriteRenderer bounds.
+        float footOffset = cfg.footOffsetWorld;
+        var sr = cfg.enemyPrefab.GetComponentInChildren<SpriteRenderer>();
+        if (sr != null && sr.sprite != null)
+        {
+            footOffset += (sr.sprite.bounds.center.y - sr.sprite.bounds.min.y) * Mathf.Abs(cfg.enemyPrefab.transform.localScale.y);
+        }
+        // Account for collider bottom offset if tightly tucked
+        Vector2 cellSize = GetCellSize();
+        int lastPlacedX = int.MinValue / 2;
+
+        // Deterministically stride across eligible spans for natural even distribution
+        int stride = Mathf.Max(1, eligible.Count / targetCount);
+        for (int pass = 0; pass < 2 && plans.Count < targetCount; pass++)
+        {
+            for (int i = 0; i < eligible.Count && plans.Count < targetCount; i += (pass == 0 ? stride : 1))
+            {
+                SurfaceSpan s = eligible[i];
+                int centerX = (s.startX + s.endX) / 2;
+                if (pass == 0 && Mathf.Abs(centerX - lastPlacedX) < cfg.minSpacingBetweenEnemiesCells) continue;
+                if (pass == 1 && IsSpanAlreadyPlanned(plans, groundTilemap.CellToWorld(new Vector3Int(centerX, s.y, 0)).x, cellSize.x * 4f)) continue;
+
+                int pad = Mathf.Clamp(cfg.edgePaddingCells, 1, Mathf.Max(1, (s.Width - 1) / 2));
+                int leftCell = s.startX + pad;
+                int rightCell = s.endX - pad;
+
+                float surfaceTopY = groundTilemap.CellToWorld(new Vector3Int(centerX, s.y, 0)).y + cellSize.y;
+                float worldY = surfaceTopY + footOffset;
+
+                bool patrolling = (rightCell - leftCell >= 2) && RandomValue() < cfg.patrollingChance;
+                Vector2 startW = new Vector2(groundTilemap.CellToWorld(new Vector3Int(leftCell, s.y, 0)).x + cellSize.x * 0.5f, worldY);
+                Vector2 endW = new Vector2(groundTilemap.CellToWorld(new Vector3Int(rightCell, s.y, 0)).x + cellSize.x * 0.5f, worldY);
+                Vector3 spawnW = patrolling
+                    ? new Vector3(Mathf.Lerp(startW.x, endW.x, RandomValue()), worldY, 0f)
+                    : new Vector3(groundTilemap.CellToWorld(new Vector3Int(centerX, s.y, 0)).x + cellSize.x * 0.5f, worldY, 0f);
+
+                plans.Add(new EnemyPlacementPlan(
+                    spawnW,
+                    patrolling,
+                    patrolling ? startW : new Vector2(spawnW.x, spawnW.y),
+                    patrolling ? endW : new Vector2(spawnW.x, spawnW.y),
+                    cfg.patrolSpeed * RandomRange(0.85f, 1.15f),
+                    s.Width,
+                    s.Width >= 5));
+
+                lastPlacedX = centerX;
+            }
+        }
+
+        return plans;
+    }
+
+    private bool IsSpanAlreadyPlanned(List<EnemyPlacementPlan> plans, float worldX, float minWorldDist)
+    {
+        for (int i = 0; i < plans.Count; i++)
+        {
+            if (Mathf.Abs(plans[i].spawnWorld.x - worldX) < minWorldDist)
+                return true;
+        }
+        return false;
+    }
+
+    private void Pass6_SpawnEnemies(List<EnemyPlacementPlan> plans)
+    {
+        spawnedEnemies.Clear();
+        if (plans == null || plans.Count == 0 || styleProfile == null || styleProfile.enemies == null) return;
+        GameObject prefab = styleProfile.enemies.enemyPrefab;
+        if (prefab == null) return;
+
+        bool isServerLive = IsNetworkServerListening();
+        // Clients must NOT locally instantiate networked enemies — NGO replicates them from the server!
+        if (IsSpawned && !IsServer) return;
+
+        Transform parent = isServerLive ? null : GetOrCreateEnemiesContainer();
+
+        for (int i = 0; i < plans.Count; i++)
+        {
+            EnemyPlacementPlan p = plans[i];
+            GameObject go = Instantiate(prefab, p.spawnWorld, Quaternion.identity, parent);
+            go.name = p.isPatrolling ? $"Enemy_Patrol_{i}" : $"Enemy_Static_{i}";
+
+            var enemy = go.GetComponent<EnemyController>();
+            if (enemy != null)
+            {
+                enemy.ConfigureServerSide(p.isPatrolling, p.patrolStart, p.patrolEnd, p.speed);
+                spawnedEnemies.Add(enemy);
+            }
+
+            if (isServerLive)
+            {
+                var netObj = go.GetComponent<NetworkObject>();
+                if (netObj != null) netObj.Spawn();
+            }
+
+            totalEnemiesPlaced++;
+            if (p.isPatrolling) patrollingEnemyCount++;
+            else staticEnemyCount++;
+        }
+    }
+
+    private Transform GetOrCreateEnemiesContainer()
+    {
+        Transform root = generatedPropsRoot;
+        if (root == null)
+        {
+            Transform found = transform.Find("GeneratedProps");
+            if (found == null)
+            {
+                var rGo = new GameObject("GeneratedProps");
+                rGo.transform.SetParent(transform, false);
+                found = rGo.transform;
+            }
+            generatedPropsRoot = found;
+            root = found;
+        }
+
+        Transform enemiesTr = root.Find("Enemies");
+        if (enemiesTr == null)
+        {
+            var go = new GameObject("Enemies");
+            go.transform.SetParent(root, false);
+            enemiesTr = go.transform;
+        }
+        return enemiesTr;
+    }
+
+    #endregion
 
     private bool HasFloatingPlatformOverlapping(GapSpan gap)
     {
@@ -1620,10 +1945,42 @@ public class LevelGenerator : NetworkBehaviour
 
         groundTiles.Clear();
         terrainMap.Clear();
+        spawnedTokens.Clear();
+        plannedEnemySpans.Clear();
         levelLength = 0;
         totalPropsPlaced = 0;
         totalParallaxPlaced = 0;
         totalTokensPlaced = 0;
+        totalEnemiesPlaced = 0;
+        staticEnemyCount = 0;
+        patrollingEnemyCount = 0;
+
+        // Despawn & clear networked enemies cleanly
+        for (int i = spawnedEnemies.Count - 1; i >= 0; i--)
+        {
+            EnemyController enemy = spawnedEnemies[i];
+            if (enemy == null) continue;
+            if (IsNetworkServerListening())
+            {
+                var netObj = enemy.GetComponent<NetworkObject>();
+                if (netObj != null && netObj.IsSpawned) netObj.Despawn();
+                Destroy(enemy.gameObject);
+            }
+            else if (!Application.isPlaying)
+            {
+                DestroyImmediate(enemy.gameObject);
+            }
+            else
+            {
+                Destroy(enemy.gameObject);
+            }
+        }
+        spawnedEnemies.Clear();
+
+        if (IsNetworkServerListening())
+        {
+            collectedTokenIndices.Clear();
+        }
 
         // Destroy generated prefab props cleanly in both EditMode and PlayMode
         Transform propsRoot = generatedPropsRoot != null ? generatedPropsRoot : transform.Find("GeneratedProps");

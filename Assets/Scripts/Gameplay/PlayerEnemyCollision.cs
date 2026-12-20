@@ -20,7 +20,13 @@ namespace Platformer.Gameplay
 
         public override void Execute()
         {
-            var willHurtEnemy = player.Bounds.center.y >= enemy.Bounds.max.y;
+            if (enemy == null || player == null || enemy.IsDead) return;
+            if (player.IsSpawned && !player.IsLocalPlayer) return;
+
+            // Responsive stomp detection: player approaching from above enemy center while descending.
+            bool willHurtEnemy =
+                player.Bounds.center.y >= enemy.Bounds.max.y ||
+                (player.Bounds.min.y >= enemy.Bounds.center.y - 0.10f && player.velocity.y <= 0.15f);
 
             if (willHurtEnemy)
             {
@@ -31,17 +37,17 @@ namespace Platformer.Gameplay
                     if (!enemyHealth.IsAlive)
                     {
                         Schedule<EnemyDeath>().enemy = enemy;
-                        player.Bounce(2);
+                        player.Bounce(6.5f);
                     }
                     else
                     {
-                        player.Bounce(7);
+                        player.Bounce(7f);
                     }
                 }
                 else
                 {
                     Schedule<EnemyDeath>().enemy = enemy;
-                    player.Bounce(2);
+                    player.Bounce(6.5f);
                 }
             }
             else

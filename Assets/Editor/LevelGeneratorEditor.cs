@@ -83,15 +83,30 @@ public class LevelGeneratorEditor : Editor
             EditorGUILayout.LabelField("Props Placed (Pass 3)", generator.TotalPropsPlaced.ToString());
             EditorGUILayout.LabelField("Parallax Elements (Pass 4)", generator.TotalParallaxPlaced.ToString());
             EditorGUILayout.LabelField("Tokens Placed (Pass 5)", generator.TotalTokensPlaced.ToString());
+            EditorGUILayout.LabelField("Enemies (Pass 6: Static / Patrol)", $"{generator.TotalEnemiesPlaced} ({generator.StaticEnemyCount} / {generator.PatrollingEnemyCount})");
 
+            if (generator.LastVerificationReport != null)
+            {
+                MessageType mt = generator.LastVerificationReport.passed ? MessageType.Info : MessageType.Error;
+                EditorGUILayout.HelpBox($"Reachability: {generator.LastVerificationReport}", mt);
+            }
+
+            EditorGUILayout.BeginHorizontal();
+            if (GUILayout.Button("Verify Reachability"))
+            {
+                var rep = generator.VerifyCurrentLevel();
+                Debug.Log($"[LevelGenerator] Reachability Check -> {rep}");
+            }
             if (GUILayout.Button("Print Level Info"))
             {
                 Debug.Log(
                     $"[LevelGenerator] seed={generator.LastSeedUsed}, length={generator.levelLength}, " +
                     $"groundTops={generator.groundTiles.Count}, spans={generator.FlatSpanCount}, " +
                     $"gaps={generator.GapCount}, floating={generator.FloatingPlatformCount}, " +
-                    $"props={generator.TotalPropsPlaced}, parallax={generator.TotalParallaxPlaced}");
+                    $"props={generator.TotalPropsPlaced}, parallax={generator.TotalParallaxPlaced}, " +
+                    $"tokens={generator.TotalTokensPlaced}, enemies={generator.TotalEnemiesPlaced} ({generator.StaticEnemyCount} static / {generator.PatrollingEnemyCount} patrol)");
             }
+            EditorGUILayout.EndHorizontal();
             EditorGUI.indentLevel--;
         }
     }
@@ -454,6 +469,35 @@ public class LevelGeneratorEditor : Editor
             gapArcPeakHeightWorld = 1.25f,
             platformTokenHeightWorld = 0.55f,
             maxTokensPerLevel = 80
+        };
+
+        // Pass 6: Networked Static & Patrolling Enemies (3..5 per level, safe stomp/avoid margins)
+        GameObject enemyPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Enemy.prefab");
+        profile.enemies = new EnemySpawnSettings
+        {
+            enabled = true,
+            enemyPrefab = enemyPrefab,
+            minEnemies = 3,
+            maxEnemies = 5,
+            patrollingChance = 0.6f,
+            patrolSpeed = 1.15f,
+            minSpanWidthCells = 7,
+            edgePaddingCells = 2,
+            minDistanceFromSpawnCells = 12,
+            minDistanceFromGoalCells = 10,
+            minSpacingBetweenEnemiesCells = 16,
+            // Exact measured EnemyIdle.png bottom transparent padding (-0.26 wu) + subtle -0.015 grass tuck.
+            footOffsetWorld = -0.275f
+        };
+
+        // Math Reachability Verification (MovementSimulator-driven)
+        profile.reachabilityVerification = new ReachabilitySettings
+        {
+            enabled = true,
+            maxGenerationAttempts = 6,
+            horizontalSafetyFactor = 0.88f,
+            verticalSafetyFactor = 0.90f,
+            verifyEnemyClearance = true
         };
 
         // Readability Safeguards

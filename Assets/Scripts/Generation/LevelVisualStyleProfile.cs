@@ -412,6 +412,76 @@ namespace Platformer.Generation
     }
 
     /// <summary>
+    /// Pass 6 deterministic enemy spawning rules (static & patrolling networked enemies).
+    /// </summary>
+    [Serializable]
+    public class EnemySpawnSettings
+    {
+        public bool enabled = true;
+
+        [Tooltip("Networked enemy prefab (Assets/Prefabs/Enemy.prefab, registered in DefaultNetworkPrefabs).")]
+        public GameObject enemyPrefab;
+
+        [Min(0)]
+        public int minEnemies = 3;
+
+        [Min(0)]
+        public int maxEnemies = 5;
+
+        [Range(0f, 1f)]
+        [Tooltip("Probability that a spawned enemy patrols back-and-forth instead of standing guard.")]
+        public float patrollingChance = 0.6f;
+
+        [Min(0.2f)]
+        [Tooltip("Patrol travel speed in world units/sec (kept comfortably below player maxMoveSpeed = 4.2).")]
+        public float patrolSpeed = 1.15f;
+
+        [Min(4)]
+        [Tooltip("Minimum flat ground span width (cells) required so players can safely avoid or stomp enemies.")]
+        public int minSpanWidthCells = 7;
+
+        [Min(1)]
+        [Tooltip("Padding from span edges (cells) keeping patrol endpoints away from cliffs and steps.")]
+        public int edgePaddingCells = 2;
+
+        [Min(4)]
+        public int minDistanceFromSpawnCells = 12;
+
+        [Min(4)]
+        public int minDistanceFromGoalCells = 10;
+
+        [Min(6)]
+        public int minSpacingBetweenEnemiesCells = 16;
+
+        [Tooltip("Fine vertical placement adjustment in world units after snapping feet onto TileGroundTop.")]
+        public float footOffsetWorld = 0f;
+    }
+
+    /// <summary>
+    /// Player movement simulation settings used to mathematically verify level reachability.
+    /// </summary>
+    [Serializable]
+    public class ReachabilitySettings
+    {
+        public bool enabled = true;
+
+        [Range(1, 20)]
+        [Tooltip("Maximum deterministic seed retry attempts if a layout fails reachability verification.")]
+        public int maxGenerationAttempts = 6;
+
+        [Range(0.5f, 1f)]
+        [Tooltip("Fraction of simulated max horizontal jump distance required to pass a gap.")]
+        public float horizontalSafetyFactor = 0.88f;
+
+        [Range(0.5f, 1f)]
+        [Tooltip("Fraction of simulated max jump apex height required to pass an upward step or platform.")]
+        public float verticalSafetyFactor = 0.90f;
+
+        [Tooltip("Ensures every enemy span provides clear headroom and jump-over clearance.")]
+        public bool verifyEnemyClearance = true;
+    }
+
+    /// <summary>
     /// Gameplay readability safeguards enforced during Pass 3 & Pass 4.
     /// </summary>
     [Serializable]
@@ -478,7 +548,13 @@ namespace Platformer.Generation
         [Header("6. Collectible Token Arcs (Pass 5)")]
         public TokenArcSettings tokenArcs = new();
 
-        [Header("7. Gameplay Readability Safeguards")]
+        [Header("7. Networked Enemies (Pass 6)")]
+        public EnemySpawnSettings enemies = new();
+
+        [Header("8. Math Reachability Verification")]
+        public ReachabilitySettings reachabilityVerification = new();
+
+        [Header("9. Gameplay Readability Safeguards")]
         public ReadabilitySettings readability = new();
 
         /// <summary>

@@ -482,6 +482,25 @@ MonoBehaviour:
     gapArcPeakHeightWorld: 1.25
     platformTokenHeightWorld: 0.55
     maxTokensPerLevel: 80
+  enemies:
+    enabled: 1
+    enemyPrefab: {fileID: 1661912868639658944, guid: f158aa2be3df6489185ef721f6fd79c1, type: 3}
+    minEnemies: 3
+    maxEnemies: 5
+    patrollingChance: 0.6
+    patrolSpeed: 1.15
+    minSpanWidthCells: 7
+    edgePaddingCells: 2
+    minDistanceFromSpawnCells: 12
+    minDistanceFromGoalCells: 10
+    minSpacingBetweenEnemiesCells: 16
+    footOffsetWorld: -0.275
+  reachabilityVerification:
+    enabled: 1
+    maxGenerationAttempts: 6
+    horizontalSafetyFactor: 0.88
+    verticalSafetyFactor: 0.9
+    verifyEnemyClearance: 1
   readability:
     landingEdgeClearanceCells: 1
     minHeadroomAboveWalkableCells: 8
