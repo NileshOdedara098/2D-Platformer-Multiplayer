@@ -31,6 +31,7 @@ MonoBehaviour:
       Hash: e01b0ecc8bf9621c393d81c8500bfb42
     m_InstanceItems:
     - rid: 1665918862467530878
+    - rid: 1665918908670410897
     m_ScenarioItems: []
   references:
     version: 2
@@ -44,4 +45,16 @@ MonoBehaviour:
           PlayerTag: 
           RoleMask: 3
           InitialScene: {fileID: 0}
+        m_Decorators: []
+    - rid: 1665918908670410897
+      type: {class: 'PlayModeControllerItem`2[[Unity.Multiplayer.PlayMode.Editor.CloneEditorController, UnityEditor.MultiplayerModule],[Unity.Multiplayer.PlayMode.Editor.CloneEditorController/InstanceSettings, UnityEditor.MultiplayerModule]]', ns: Unity.Multiplayer.PlayMode.Editor, asm: UnityEditor.MultiplayerModule}
+      data:
+        m_Id: e5ae6f33277a4ddb925a044d090d4952
+        m_Name: Player 2
+        m_Settings:
+          PlayerTag: 
+          RoleMask: 3
+          PlayerInstanceIndex: 1
+          StreamLogsToMainEditor: 0
+          LogsColor: {r: 0.3643, g: 0.581, b: 0.8679, a: 1}
         m_Decorators: []
