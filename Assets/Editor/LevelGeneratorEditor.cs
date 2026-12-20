@@ -82,6 +82,7 @@ public class LevelGeneratorEditor : Editor
             EditorGUILayout.LabelField("Flat Spans / Gaps / Floating", $"{generator.FlatSpanCount} / {generator.GapCount} / {generator.FloatingPlatformCount}");
             EditorGUILayout.LabelField("Props Placed (Pass 3)", generator.TotalPropsPlaced.ToString());
             EditorGUILayout.LabelField("Parallax Elements (Pass 4)", generator.TotalParallaxPlaced.ToString());
+            EditorGUILayout.LabelField("Tokens Placed (Pass 5)", generator.TotalTokensPlaced.ToString());
 
             if (GUILayout.Button("Print Level Info"))
             {
@@ -129,7 +130,7 @@ public class LevelGeneratorEditor : Editor
     private static void PopulateFromSampleSceneAudit(LevelVisualStyleProfile profile)
     {
         profile.styleName = "Hand-Drawn Meadow (SampleScene)";
-        profile.applySkyColorToCamera = false;
+        profile.applySkyColorToCamera = true;
         profile.ApplySampleSceneLayerDefaults();
 
         TileBase ground = LoadTile("TileGround");
@@ -386,8 +387,9 @@ public class LevelGeneratorEditor : Editor
                 targetLayer = LevelRenderLayer.Background,
                 startZoneOnly = true,
                 startZoneWidthCells = 24,
+                avoidConsecutiveDuplicates = true,
                 entries = CreateEntries(
-                    (shortBuilding, 2f, 7.0f, 8.8f, 1.75f, 0),
+                    (shortBuilding, 1.5f, 7.0f, 8.8f, 1.75f, 0),
                     (tallBuilding, 1.2f, 8.8f, 12.8f, 2.56f, 2)),
                 padLeftCells = 2,
                 padRightCells = 0,
@@ -395,7 +397,9 @@ public class LevelGeneratorEditor : Editor
                 yOffsetRange = new Vector2Int(0, 0),
                 spacingCells = 9,
                 maxJitterXCells = 1,
-                spawnChance = 0.85f,
+                spawnChance = 0.9f,
+                allowFlipX = true,
+                flipXChance = 0.5f,
                 scaleRange = Vector2.one,
                 tintColorA = Color.white,
                 tintColorB = Color.white
@@ -435,6 +439,21 @@ public class LevelGeneratorEditor : Editor
             minValleySpanCells = 10,
             overhangThicknessCells = 3,
             minClearanceAboveGroundCells = 10
+        };
+
+        // Pass 5: Collectible Token Arcs (mirrors SampleScene curved coin arcs)
+        GameObject tokenPrefab = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Prefabs/Token.prefab");
+        profile.tokenArcs = new TokenArcSettings
+        {
+            enabled = true,
+            tokenPrefab = tokenPrefab,
+            gapArcChance = 0.75f,
+            platformArcChance = 0.65f,
+            minGapWidthCells = 2,
+            tokensPerGapArc = 5,
+            gapArcPeakHeightWorld = 1.25f,
+            platformTokenHeightWorld = 0.55f,
+            maxTokensPerLevel = 80
         };
 
         // Readability Safeguards

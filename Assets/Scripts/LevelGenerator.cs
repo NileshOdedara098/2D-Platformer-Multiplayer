@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using Platformer.Generation;
+using Platformer.Mechanics;
 using Platformer.Movement;
 using Platformer.View;
 using Unity.Netcode;
@@ -91,11 +92,13 @@ public class LevelGenerator : NetworkBehaviour
     private readonly HashSet<string> warnedColliderRules = new();
     private int totalPropsPlaced;
     private int totalParallaxPlaced;
+    private int totalTokensPlaced;
     private int lastSeedUsed;
 
     public int LastSeedUsed => lastSeedUsed;
     public int TotalPropsPlaced => totalPropsPlaced;
     public int TotalParallaxPlaced => totalParallaxPlaced;
+    public int TotalTokensPlaced => totalTokensPlaced;
     public int FloatingPlatformCount => terrainMap.floatingPlatforms.Count;
     public int GapCount => terrainMap.gaps.Count;
     public int FlatSpanCount => terrainMap.surfaceSpans.Count;
@@ -196,6 +199,7 @@ public class LevelGenerator : NetworkBehaviour
         warnedColliderRules.Clear();
         totalPropsPlaced = 0;
         totalParallaxPlaced = 0;
+        totalTokensPlaced = 0;
 
         ApplyLayerStylingFromProfile();
 
@@ -216,6 +220,9 @@ public class LevelGenerator : NetworkBehaviour
 
         // Pass 4: Parallax Background Bands & Foreground Framing
         Pass4_PopulateParallaxAndFraming();
+
+        // Pass 5: Deterministic Collectible Token Arcs over gaps & floating platforms
+        Pass5_PopulateTokenArcs();
 
         RefreshAllTilemapBounds();
 
@@ -1107,12 +1114,15 @@ public class LevelGenerator : NetworkBehaviour
                 }
                 else // AccentCluster (urban skyline silhouettes / hillsides)
                 {
+                    int lastEntryIndex = -1;
                     for (int x = xStart; x <= xEnd; x += step)
                     {
                         if (RandomValue() > band.spawnChance) continue;
 
-                        WeightedPropEntry entry = PickWeightedProp(band.entries);
+                        int entryIndex;
+                        WeightedPropEntry entry = PickWeightedPropIndex(band.entries, band.avoidConsecutiveDuplicates ? lastEntryIndex : -1, out entryIndex);
                         if (entry == null || entry.tile == null) continue;
+                        lastEntryIndex = entryIndex;
 
                         int jitterX = band.maxJitterXCells > 0 ? RandomRange(-band.maxJitterXCells, band.maxJitterXCells + 1) : 0;
                         int placeY = band.baseYOffset + RandomRange(band.yOffsetRange.x, band.yOffsetRange.y + 1);
@@ -1222,6 +1232,119 @@ public class LevelGenerator : NetworkBehaviour
                 }
             }
         }
+    }
+
+    #endregion
+
+    #region Pass 5: Collectible Token Arcs
+
+    private void Pass5_PopulateTokenArcs()
+    {
+        if (styleProfile == null || styleProfile.tokenArcs == null) return;
+        TokenArcSettings cfg = styleProfile.tokenArcs;
+        if (!cfg.enabled || cfg.tokenPrefab == null || groundTilemap == null) return;
+
+        Transform root = GetOrCreateTokensContainer(out TokenController tokenController);
+        Vector2 cellSize = GetCellSize();
+        var spawned = new List<TokenInstance>();
+
+        // 1. Hovering tokens above floating platforms
+        for (int p = 0; p < terrainMap.floatingPlatforms.Count && spawned.Count < cfg.maxTokensPerLevel; p++)
+        {
+            if (RandomValue() > cfg.platformArcChance) continue;
+
+            SurfaceSpan plat = terrainMap.floatingPlatforms[p];
+            for (int x = plat.startX; x <= plat.endX && spawned.Count < cfg.maxTokensPerLevel; x++)
+            {
+                Vector3 pos = groundTilemap.CellToWorld(new Vector3Int(x, plat.y, 0))
+                    + new Vector3(cellSize.x * 0.5f, cellSize.y + cfg.platformTokenHeightWorld, 0f);
+                SpawnTokenAt(cfg.tokenPrefab, pos, root, spawned);
+            }
+        }
+
+        // 2. Parabolic guiding arcs over open gaps (skipping gaps spanned by a floating platform)
+        for (int g = 0; g < terrainMap.gaps.Count && spawned.Count < cfg.maxTokensPerLevel; g++)
+        {
+            GapSpan gap = terrainMap.gaps[g];
+            if (gap.Width < cfg.minGapWidthCells) continue;
+            if (HasFloatingPlatformOverlapping(gap)) continue;
+            if (RandomValue() > cfg.gapArcChance) continue;
+
+            Vector3 startWorld = groundTilemap.CellToWorld(new Vector3Int(gap.startX, gap.floorY, 0))
+                + new Vector3(0f, cellSize.y + 0.35f, 0f);
+            Vector3 endWorld = groundTilemap.CellToWorld(new Vector3Int(gap.endX + 1, gap.floorY, 0))
+                + new Vector3(0f, cellSize.y + 0.35f, 0f);
+
+            int count = Mathf.Clamp(cfg.tokensPerGapArc, 3, 7);
+            for (int i = 0; i < count && spawned.Count < cfg.maxTokensPerLevel; i++)
+            {
+                float t = count > 1 ? i / (float)(count - 1) : 0.5f;
+                float parabola = 4f * t * (1f - t);
+                Vector3 pos = Vector3.Lerp(startWorld, endWorld, t);
+                pos.y += parabola * cfg.gapArcPeakHeightWorld;
+                SpawnTokenAt(cfg.tokenPrefab, pos, root, spawned);
+            }
+        }
+
+        totalTokensPlaced = spawned.Count;
+        if (tokenController != null)
+        {
+            tokenController.RegisterTokens(spawned.ToArray());
+        }
+    }
+
+    private bool HasFloatingPlatformOverlapping(GapSpan gap)
+    {
+        for (int i = 0; i < terrainMap.floatingPlatforms.Count; i++)
+        {
+            SurfaceSpan p = terrainMap.floatingPlatforms[i];
+            if (p.startX <= gap.endX && p.endX >= gap.startX)
+                return true;
+        }
+        return false;
+    }
+
+    private void SpawnTokenAt(GameObject prefab, Vector3 worldPos, Transform parent, List<TokenInstance> list)
+    {
+        GameObject go = Instantiate(prefab, worldPos, Quaternion.identity, parent);
+        go.name = $"Token_{list.Count}";
+        var inst = go.GetComponent<TokenInstance>();
+        if (inst != null)
+        {
+            list.Add(inst);
+        }
+    }
+
+    private Transform GetOrCreateTokensContainer(out TokenController controller)
+    {
+        Transform root = generatedPropsRoot;
+        if (root == null)
+        {
+            Transform found = transform.Find("GeneratedProps");
+            if (found == null)
+            {
+                var rGo = new GameObject("GeneratedProps");
+                rGo.transform.SetParent(transform, false);
+                found = rGo.transform;
+            }
+            generatedPropsRoot = found;
+            root = found;
+        }
+
+        Transform tokensTr = root.Find("Tokens");
+        if (tokensTr == null)
+        {
+            var go = new GameObject("Tokens");
+            go.transform.SetParent(root, false);
+            tokensTr = go.transform;
+        }
+
+        controller = tokensTr.GetComponent<TokenController>();
+        if (controller == null)
+        {
+            controller = tokensTr.gameObject.AddComponent<TokenController>();
+        }
+        return tokensTr;
     }
 
     #endregion
@@ -1406,13 +1529,35 @@ public class LevelGenerator : NetworkBehaviour
 
     private WeightedPropEntry PickWeightedProp(List<WeightedPropEntry> entries)
     {
+        return PickWeightedPropIndex(entries, -1, out _);
+    }
+
+    private WeightedPropEntry PickWeightedPropIndex(List<WeightedPropEntry> entries, int avoidIndex, out int selectedIndex)
+    {
+        selectedIndex = -1;
         if (entries == null || entries.Count == 0) return null;
 
+        int validCount = 0;
         float total = 0f;
         for (int i = 0; i < entries.Count; i++)
         {
             if (entries[i] != null && entries[i].IsValid)
-                total += entries[i].weight;
+            {
+                validCount++;
+                if (i != avoidIndex) total += entries[i].weight;
+            }
+        }
+
+        // Fall back to allowing avoidIndex if it is the only valid entry.
+        bool ignoreAvoid = (validCount <= 1 || total <= 0f);
+        if (ignoreAvoid)
+        {
+            total = 0f;
+            for (int i = 0; i < entries.Count; i++)
+            {
+                if (entries[i] != null && entries[i].IsValid)
+                    total += entries[i].weight;
+            }
         }
         if (total <= 0f) return null;
 
@@ -1422,8 +1567,13 @@ public class LevelGenerator : NetworkBehaviour
         {
             WeightedPropEntry e = entries[i];
             if (e == null || !e.IsValid) continue;
+            if (!ignoreAvoid && i == avoidIndex) continue;
             acc += e.weight;
-            if (r <= acc) return e;
+            if (r <= acc)
+            {
+                selectedIndex = i;
+                return e;
+            }
         }
         return null;
     }
@@ -1473,6 +1623,7 @@ public class LevelGenerator : NetworkBehaviour
         levelLength = 0;
         totalPropsPlaced = 0;
         totalParallaxPlaced = 0;
+        totalTokensPlaced = 0;
 
         // Destroy generated prefab props cleanly in both EditMode and PlayMode
         Transform propsRoot = generatedPropsRoot != null ? generatedPropsRoot : transform.Find("GeneratedProps");
@@ -1487,6 +1638,8 @@ public class LevelGenerator : NetworkBehaviour
                     if (Application.isPlaying) Destroy(go);
                     else DestroyImmediate(go);
                 }
+                var tc = child.GetComponent<TokenController>();
+                if (tc != null) tc.RegisterTokens(System.Array.Empty<TokenInstance>());
             }
         }
         layerPropContainers.Clear();

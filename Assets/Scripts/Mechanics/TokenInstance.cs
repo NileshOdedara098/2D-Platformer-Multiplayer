@@ -40,9 +40,10 @@ namespace Platformer.Mechanics
 
         void OnTriggerEnter2D(Collider2D other)
         {
-            //only exectue OnPlayerEnter if the player collides with this token.
+            // Only execute OnPlayerEnter for the local player (or offline scenes where IsSpawned is false).
             var player = other.gameObject.GetComponent<PlayerController>();
-            if (player != null) OnPlayerEnter(player);
+            if (player != null && (!player.IsSpawned || player.IsLocalPlayer))
+                OnPlayerEnter(player);
         }
 
         void OnPlayerEnter(PlayerController player)

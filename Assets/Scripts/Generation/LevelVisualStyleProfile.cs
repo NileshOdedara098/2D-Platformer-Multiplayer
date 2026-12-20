@@ -311,6 +311,9 @@ namespace Platformer.Generation
         [Tooltip("Horizontal span in cells from level start when startZoneOnly is enabled.")]
         public int startZoneWidthCells = 28;
 
+        [Tooltip("Avoid placing the same entry index twice consecutively (e.g., prevents identical adjacent buildings).")]
+        public bool avoidConsecutiveDuplicates = false;
+
         [Tooltip("Random vertical drift step range across band segments or sky scatter.")]
         public Vector2Int yOffsetRange = new Vector2Int(0, 0);
 
@@ -368,6 +371,44 @@ namespace Platformer.Generation
         [Min(6)]
         [Tooltip("Minimum vertical clearance above walkable ground so overhangs never obscure jump sightlines.")]
         public int minClearanceAboveGroundCells = 10;
+    }
+
+    /// <summary>
+    /// Pass 5 deterministic collectible token arc placement (mirrors SampleScene.unity curved coin arcs).
+    /// </summary>
+    [Serializable]
+    public class TokenArcSettings
+    {
+        public bool enabled = true;
+
+        [Tooltip("Token prefab (e.g., Assets/Prefabs/Token.prefab) animated in batch by TokenController.")]
+        public GameObject tokenPrefab;
+
+        [Range(0f, 1f)]
+        [Tooltip("Chance to place a parabolic guiding token arc over a gap.")]
+        public float gapArcChance = 0.7f;
+
+        [Range(0f, 1f)]
+        [Tooltip("Chance to place a hovering row of tokens above a floating platform.")]
+        public float platformArcChance = 0.65f;
+
+        [Min(1)]
+        public int minGapWidthCells = 2;
+
+        [Range(3, 7)]
+        public int tokensPerGapArc = 5;
+
+        [Min(0.4f)]
+        [Tooltip("Peak height in world units above the gap takeoff surface.")]
+        public float gapArcPeakHeightWorld = 1.25f;
+
+        [Min(0.3f)]
+        [Tooltip("Vertical clearance in world units above floating platform tops.")]
+        public float platformTokenHeightWorld = 0.55f;
+
+        [Min(8)]
+        [Tooltip("Hard cap on generated tokens per level.")]
+        public int maxTokensPerLevel = 80;
     }
 
     /// <summary>
@@ -434,7 +475,10 @@ namespace Platformer.Generation
         [Header("5. Foreground Framing")]
         public ForegroundFrameSettings foregroundFrame = new();
 
-        [Header("6. Gameplay Readability Safeguards")]
+        [Header("6. Collectible Token Arcs (Pass 5)")]
+        public TokenArcSettings tokenArcs = new();
+
+        [Header("7. Gameplay Readability Safeguards")]
         public ReadabilitySettings readability = new();
 
         /// <summary>

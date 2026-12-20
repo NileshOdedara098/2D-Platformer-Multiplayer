@@ -14,7 +14,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::Platformer.Generation.LevelVisualStyleProfile
   styleName: Hand-Drawn Meadow (SampleScene)
   skyBackgroundColor: {r: 0.802, g: 0.868, b: 0.972, a: 1}
-  applySkyColorToCamera: 0
+  applySkyColorToCamera: 1
   layers:
   - layer: 0
     sortingLayerName: Default
@@ -288,6 +288,7 @@ MonoBehaviour:
     baseYOffset: 0
     startZoneOnly: 0
     startZoneWidthCells: 28
+    avoidConsecutiveDuplicates: 0
     yOffsetRange: {x: 0, y: 0}
     spacingCells: 75
     maxJitterXCells: 4
@@ -318,6 +319,7 @@ MonoBehaviour:
     baseYOffset: 10
     startZoneOnly: 0
     startZoneWidthCells: 28
+    avoidConsecutiveDuplicates: 0
     yOffsetRange: {x: -2, y: 3}
     spacingCells: 18
     maxJitterXCells: 4
@@ -348,6 +350,7 @@ MonoBehaviour:
     baseYOffset: 0
     startZoneOnly: 0
     startZoneWidthCells: 28
+    avoidConsecutiveDuplicates: 0
     yOffsetRange: {x: 0, y: 0}
     spacingCells: 50
     maxJitterXCells: 4
@@ -378,6 +381,7 @@ MonoBehaviour:
     baseYOffset: 15
     startZoneOnly: 0
     startZoneWidthCells: 28
+    avoidConsecutiveDuplicates: 0
     yOffsetRange: {x: -2, y: 3}
     spacingCells: 20
     maxJitterXCells: 5
@@ -394,7 +398,7 @@ MonoBehaviour:
     entries:
     - tile: {fileID: 11400000, guid: 102dda6d7e3be4644bea1fdfea2d37d4, type: 2}
       prefab: {fileID: 0}
-      weight: 2
+      weight: 1.5
       widthCells: 7
       heightCells: 8.8
       pivotToVisibleBottomWorld: 1.75
@@ -416,12 +420,13 @@ MonoBehaviour:
     baseYOffset: 4
     startZoneOnly: 1
     startZoneWidthCells: 24
+    avoidConsecutiveDuplicates: 1
     yOffsetRange: {x: 0, y: 0}
     spacingCells: 9
     maxJitterXCells: 1
-    spawnChance: 0.85
-    allowFlipX: 0
-    flipXChance: 0.25
+    spawnChance: 0.9
+    allowFlipX: 1
+    flipXChance: 0.5
     scaleRange: {x: 1, y: 1}
     tintColorA: {r: 1, g: 1, b: 1, a: 1}
     tintColorB: {r: 1, g: 1, b: 1, a: 1}
@@ -446,6 +451,7 @@ MonoBehaviour:
     baseYOffset: -2
     startZoneOnly: 0
     startZoneWidthCells: 28
+    avoidConsecutiveDuplicates: 0
     yOffsetRange: {x: -1, y: 1}
     spacingCells: 85
     maxJitterXCells: 8
@@ -466,6 +472,16 @@ MonoBehaviour:
     minValleySpanCells: 10
     overhangThicknessCells: 3
     minClearanceAboveGroundCells: 10
+  tokenArcs:
+    enabled: 1
+    tokenPrefab: {fileID: 1337952352947972172, guid: 53a05a3b7b6b31c4dbc87107daaa4854, type: 3}
+    gapArcChance: 0.75
+    platformArcChance: 0.65
+    minGapWidthCells: 2
+    tokensPerGapArc: 5
+    gapArcPeakHeightWorld: 1.25
+    platformTokenHeightWorld: 0.55
+    maxTokensPerLevel: 80
   readability:
     landingEdgeClearanceCells: 1
     minHeadroomAboveWalkableCells: 8
