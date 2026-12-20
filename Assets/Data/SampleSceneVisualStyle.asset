@@ -1,0 +1,476 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: cce5f0ce53b46fa40a78fcdb2fc96a58, type: 3}
+  m_Name: SampleSceneVisualStyle
+  m_EditorClassIdentifier: Assembly-CSharp::Platformer.Generation.LevelVisualStyleProfile
+  styleName: Hand-Drawn Meadow (SampleScene)
+  skyBackgroundColor: {r: 0.802, g: 0.868, b: 0.972, a: 1}
+  applySkyColorToCamera: 0
+  layers:
+  - layer: 0
+    sortingLayerName: Default
+    sortingOrder: -2
+    zOffset: 0
+    tintColor: {r: 0.837, g: 0.84, b: 0.849, a: 1}
+    parallaxMovementScale: {x: 0.5, y: 0.5, z: 0.5}
+    useParallax: 1
+    spawnDensity: 1
+    materialOverride: {fileID: 0}
+  - layer: 1
+    sortingLayerName: Default
+    sortingOrder: -1
+    zOffset: 0
+    tintColor: {r: 0.677, g: 0.758, b: 0.792, a: 1}
+    parallaxMovementScale: {x: 0.25, y: 0.25, z: 0.25}
+    useParallax: 1
+    spawnDensity: 1
+    materialOverride: {fileID: 0}
+  - layer: 2
+    sortingLayerName: Default
+    sortingOrder: 0
+    zOffset: 0
+    tintColor: {r: 1, g: 1, b: 1, a: 1}
+    parallaxMovementScale: {x: 0, y: 0, z: 0}
+    useParallax: 0
+    spawnDensity: 1
+    materialOverride: {fileID: 0}
+  - layer: 3
+    sortingLayerName: Default
+    sortingOrder: 0
+    zOffset: 0
+    tintColor: {r: 1, g: 1, b: 1, a: 1}
+    parallaxMovementScale: {x: 0, y: 0, z: 0}
+    useParallax: 0
+    spawnDensity: 1
+    materialOverride: {fileID: 0}
+  - layer: 4
+    sortingLayerName: Default
+    sortingOrder: 5
+    zOffset: 0
+    tintColor: {r: 1, g: 1, b: 1, a: 1}
+    parallaxMovementScale: {x: 0, y: 0, z: 0}
+    useParallax: 0
+    spawnDensity: 1
+    materialOverride: {fileID: 0}
+  terrainSkin:
+    groundTopTiles:
+    - tile: {fileID: 11400000, guid: 00c0f6fa8d57f7949864cfd4ba00f858, type: 2}
+      weight: 1
+    groundFillTiles:
+    - tile: {fileID: 11400000, guid: 346d40452471dc54ba12d6c7e67a1920, type: 2}
+      weight: 1
+    floatingLeftEdgeTile: {fileID: 11400000, guid: 8ffc15ca897ef94428428a26ead7bd6d, type: 2}
+    floatingMiddleTile: {fileID: 11400000, guid: fcbf1d913bd6d0a448fa221caa416d43, type: 2}
+    floatingRightEdgeTile: {fileID: 11400000, guid: ad89c8596ddf81949990df9a40c0168a, type: 2}
+    floatingSingleTile: {fileID: 11400000, guid: fcbf1d913bd6d0a448fa221caa416d43, type: 2}
+    baseGroundDepth: 16
+    enableOrganicDepthVariation: 0
+    depthJitterCells: 0
+    enableGroundTintJitter: 0
+    groundTintVariance: 0
+    enableBackgroundCliffBackdrop: 0
+    backgroundBackdropTile: {fileID: 11400000, guid: 81d566c374d6f93469d3badfddb41f87, type: 2}
+    backdropHorizontalPadding: 0
+    backdropRiseAboveFloor: 0
+  propRules:
+  - ruleName: Goal Landmark House Cluster
+    enabled: 1
+    context: 6
+    targetLayer: 3
+    primaryEntries:
+    - tile: {fileID: 11400000, guid: 68c5f18a4f480364ea8365252912ecee, type: 2}
+      prefab: {fileID: 0}
+      weight: 1
+      widthCells: 6.7
+      heightCells: 5
+      pivotToVisibleBottomWorld: 1
+      cellOffset: {x: 0, y: 0, z: 0}
+      localOffsetWorld: {x: 0, y: 0}
+    accentEntries:
+    - tile: {fileID: 11400000, guid: 425a6ca6169e0e14ba0dd745b3d35cb2, type: 2}
+      prefab: {fileID: 0}
+      weight: 1.2
+      widthCells: 2.8
+      heightCells: 5.1
+      pivotToVisibleBottomWorld: 1.004
+      cellOffset: {x: 0, y: 0, z: 0}
+      localOffsetWorld: {x: 0, y: 0}
+    - tile: {fileID: 11400000, guid: ca038d30e63673a458203d4a31573d95, type: 2}
+      prefab: {fileID: 0}
+      weight: 1.5
+      widthCells: 1.1
+      heightCells: 1
+      pivotToVisibleBottomWorld: 0.1933
+      cellOffset: {x: 0, y: 0, z: 0}
+      localOffsetWorld: {x: 0, y: 0}
+    spawnChance: 1
+    minSpacingCells: 1
+    maxSpacingCells: 1
+    enableClustering: 0
+    clusterMinCount: 1
+    clusterMaxCount: 1
+    clusterStepCells: 0
+    clusterRadiusCells: 6
+    accentSpawnChance: 0.85
+    maxAccentsPerAnchor: 3
+    autoSnapBottomToSurface: 1
+    surfaceSnapOffsetY: -0.02
+    requiredFlatSpanCells: 1
+    minDistanceFromLedgeEdge: 0
+    minDistanceFromSpawn: 0
+    minDistanceFromGoal: 0
+    clearVerticalCells: 1
+    avoidOverlapOnLayer: 1
+    allowFlipX: 0
+    flipXChance: 0.25
+    allowFlipY: 0
+    scaleRange: {x: 1, y: 1}
+    rotationRangeDeg: {x: 0, y: 0}
+    localJitterWorld: {x: 0, y: 0}
+    tintColorA: {r: 1, g: 1, b: 1, a: 1}
+    tintColorB: {r: 1, g: 1, b: 1, a: 1}
+  - ruleName: Flat Ground Trees
+    enabled: 1
+    context: 0
+    targetLayer: 3
+    primaryEntries:
+    - tile: {fileID: 11400000, guid: 425a6ca6169e0e14ba0dd745b3d35cb2, type: 2}
+      prefab: {fileID: 0}
+      weight: 1
+      widthCells: 2.8
+      heightCells: 5.1
+      pivotToVisibleBottomWorld: 1.004
+      cellOffset: {x: 0, y: 0, z: 0}
+      localOffsetWorld: {x: 0, y: 0}
+    accentEntries:
+    - tile: {fileID: 11400000, guid: ca038d30e63673a458203d4a31573d95, type: 2}
+      prefab: {fileID: 0}
+      weight: 1
+      widthCells: 1.1
+      heightCells: 1
+      pivotToVisibleBottomWorld: 0.1933
+      cellOffset: {x: 0, y: 0, z: 0}
+      localOffsetWorld: {x: 0, y: 0}
+    spawnChance: 0.48
+    minSpacingCells: 14
+    maxSpacingCells: 24
+    enableClustering: 0
+    clusterMinCount: 1
+    clusterMaxCount: 2
+    clusterStepCells: 0
+    clusterRadiusCells: 3
+    accentSpawnChance: 0.7
+    maxAccentsPerAnchor: 2
+    autoSnapBottomToSurface: 1
+    surfaceSnapOffsetY: -0.02
+    requiredFlatSpanCells: 5
+    minDistanceFromLedgeEdge: 2
+    minDistanceFromSpawn: 3
+    minDistanceFromGoal: 14
+    clearVerticalCells: 1
+    avoidOverlapOnLayer: 1
+    allowFlipX: 1
+    flipXChance: 0.35
+    allowFlipY: 0
+    scaleRange: {x: 0.9, y: 1.12}
+    rotationRangeDeg: {x: 0, y: 0}
+    localJitterWorld: {x: 0, y: 0}
+    tintColorA: {r: 0.96, g: 0.98, b: 0.96, a: 1}
+    tintColorB: {r: 1, g: 1, b: 1, a: 1}
+  - ruleName: Flat Ground Single Fences
+    enabled: 1
+    context: 0
+    targetLayer: 3
+    primaryEntries:
+    - tile: {fileID: 11400000, guid: bb5d933e6627d374c8b68f8c7c95d5c4, type: 2}
+      prefab: {fileID: 0}
+      weight: 1
+      widthCells: 3
+      heightCells: 1.4
+      pivotToVisibleBottomWorld: 0.203
+      cellOffset: {x: 0, y: 0, z: 0}
+      localOffsetWorld: {x: 0, y: 0}
+    accentEntries: []
+    spawnChance: 0.38
+    minSpacingCells: 16
+    maxSpacingCells: 30
+    enableClustering: 0
+    clusterMinCount: 1
+    clusterMaxCount: 1
+    clusterStepCells: 0
+    clusterRadiusCells: 0
+    accentSpawnChance: 0.5
+    maxAccentsPerAnchor: 2
+    autoSnapBottomToSurface: 1
+    surfaceSnapOffsetY: -0.015
+    requiredFlatSpanCells: 6
+    minDistanceFromLedgeEdge: 2
+    minDistanceFromSpawn: 3
+    minDistanceFromGoal: 14
+    clearVerticalCells: 1
+    avoidOverlapOnLayer: 1
+    allowFlipX: 0
+    flipXChance: 0.25
+    allowFlipY: 0
+    scaleRange: {x: 1, y: 1}
+    rotationRangeDeg: {x: 0, y: 0}
+    localJitterWorld: {x: 0, y: 0}
+    tintColorA: {r: 1, g: 1, b: 1, a: 1}
+    tintColorB: {r: 1, g: 1, b: 1, a: 1}
+  - ruleName: Flat Ground Plants
+    enabled: 1
+    context: 0
+    targetLayer: 3
+    primaryEntries:
+    - tile: {fileID: 11400000, guid: ca038d30e63673a458203d4a31573d95, type: 2}
+      prefab: {fileID: 0}
+      weight: 1
+      widthCells: 1.1
+      heightCells: 1
+      pivotToVisibleBottomWorld: 0.1933
+      cellOffset: {x: 0, y: 0, z: 0}
+      localOffsetWorld: {x: 0, y: 0}
+    accentEntries: []
+    spawnChance: 0.26
+    minSpacingCells: 4
+    maxSpacingCells: 10
+    enableClustering: 1
+    clusterMinCount: 1
+    clusterMaxCount: 2
+    clusterStepCells: 2
+    clusterRadiusCells: 2
+    accentSpawnChance: 0.5
+    maxAccentsPerAnchor: 2
+    autoSnapBottomToSurface: 1
+    surfaceSnapOffsetY: -0.02
+    requiredFlatSpanCells: 3
+    minDistanceFromLedgeEdge: 1
+    minDistanceFromSpawn: 2
+    minDistanceFromGoal: 5
+    clearVerticalCells: 1
+    avoidOverlapOnLayer: 1
+    allowFlipX: 1
+    flipXChance: 0.26
+    allowFlipY: 0
+    scaleRange: {x: 0.85, y: 1.15}
+    rotationRangeDeg: {x: 0, y: 0}
+    localJitterWorld: {x: 0, y: 0}
+    tintColorA: {r: 0.94, g: 0.98, b: 0.94, a: 1}
+    tintColorB: {r: 1, g: 1, b: 1, a: 1}
+  parallaxBands:
+  - bandName: Far Mountains Horizon
+    enabled: 1
+    mode: 0
+    targetLayer: 0
+    entries:
+    - tile: {fileID: 11400000, guid: 17d8f745a300ff948ac10cceb364a2dc, type: 2}
+      prefab: {fileID: 0}
+      weight: 1
+      widthCells: 75
+      heightCells: 20.2
+      pivotToVisibleBottomWorld: 4.04
+      cellOffset: {x: 0, y: 0, z: 0}
+      localOffsetWorld: {x: 0, y: 0}
+    belowHorizonFillerTile: {fileID: 0}
+    fillerBottomY: -43
+    fillerTopOffsetCells: -2
+    padLeftCells: 24
+    padRightCells: 75
+    baseYOffset: 0
+    startZoneOnly: 0
+    startZoneWidthCells: 28
+    yOffsetRange: {x: 0, y: 0}
+    spacingCells: 75
+    maxJitterXCells: 4
+    spawnChance: 1
+    allowFlipX: 0
+    flipXChance: 0.25
+    scaleRange: {x: 1, y: 1}
+    tintColorA: {r: 1, g: 1, b: 1, a: 1}
+    tintColorB: {r: 1, g: 1, b: 1, a: 1}
+  - bandName: Far Sky Clouds
+    enabled: 1
+    mode: 1
+    targetLayer: 0
+    entries:
+    - tile: {fileID: 11400000, guid: 216e1d3fb32f7bc48a7a754adcfca76f, type: 2}
+      prefab: {fileID: 0}
+      weight: 1
+      widthCells: 6.4
+      heightCells: 1.7
+      pivotToVisibleBottomWorld: 0.35
+      cellOffset: {x: 0, y: 0, z: 0}
+      localOffsetWorld: {x: 0, y: 0}
+    belowHorizonFillerTile: {fileID: 0}
+    fillerBottomY: -43
+    fillerTopOffsetCells: -2
+    padLeftCells: 20
+    padRightCells: 40
+    baseYOffset: 10
+    startZoneOnly: 0
+    startZoneWidthCells: 28
+    yOffsetRange: {x: -2, y: 3}
+    spacingCells: 18
+    maxJitterXCells: 4
+    spawnChance: 0.65
+    allowFlipX: 1
+    flipXChance: 0.5
+    scaleRange: {x: 0.88, y: 1.12}
+    tintColorA: {r: 0.95, g: 0.97, b: 1, a: 0.95}
+    tintColorB: {r: 1, g: 1, b: 1, a: 1}
+  - bandName: Midground Rolling Hills + Filler
+    enabled: 1
+    mode: 0
+    targetLayer: 1
+    entries:
+    - tile: {fileID: 11400000, guid: 5b1ed690790872f45abca6cc98ea40b3, type: 2}
+      prefab: {fileID: 0}
+      weight: 1
+      widthCells: 50
+      heightCells: 8.2
+      pivotToVisibleBottomWorld: 1.645
+      cellOffset: {x: 0, y: 0, z: 0}
+      localOffsetWorld: {x: 0, y: 0}
+    belowHorizonFillerTile: {fileID: 11400000, guid: 8187bea14c4d7c849b76ae65d8bd9782, type: 2}
+    fillerBottomY: -43
+    fillerTopOffsetCells: -2
+    padLeftCells: 24
+    padRightCells: 60
+    baseYOffset: 0
+    startZoneOnly: 0
+    startZoneWidthCells: 28
+    yOffsetRange: {x: 0, y: 0}
+    spacingCells: 50
+    maxJitterXCells: 4
+    spawnChance: 1
+    allowFlipX: 0
+    flipXChance: 0.25
+    scaleRange: {x: 1, y: 1}
+    tintColorA: {r: 1, g: 1, b: 1, a: 1}
+    tintColorB: {r: 1, g: 1, b: 1, a: 1}
+  - bandName: Midground Clouds
+    enabled: 1
+    mode: 1
+    targetLayer: 1
+    entries:
+    - tile: {fileID: 11400000, guid: 216e1d3fb32f7bc48a7a754adcfca76f, type: 2}
+      prefab: {fileID: 0}
+      weight: 1
+      widthCells: 6.4
+      heightCells: 1.7
+      pivotToVisibleBottomWorld: 0.35
+      cellOffset: {x: 0, y: 0, z: 0}
+      localOffsetWorld: {x: 0, y: 0}
+    belowHorizonFillerTile: {fileID: 0}
+    fillerBottomY: -43
+    fillerTopOffsetCells: -2
+    padLeftCells: 24
+    padRightCells: 40
+    baseYOffset: 15
+    startZoneOnly: 0
+    startZoneWidthCells: 28
+    yOffsetRange: {x: -2, y: 3}
+    spacingCells: 20
+    maxJitterXCells: 5
+    spawnChance: 0.55
+    allowFlipX: 1
+    flipXChance: 0.5
+    scaleRange: {x: 0.92, y: 1.12}
+    tintColorA: {r: 0.93, g: 0.96, b: 1, a: 0.92}
+    tintColorB: {r: 1, g: 1, b: 1, a: 1}
+  - bandName: Start-Town Urban Skyline
+    enabled: 1
+    mode: 2
+    targetLayer: 1
+    entries:
+    - tile: {fileID: 11400000, guid: 102dda6d7e3be4644bea1fdfea2d37d4, type: 2}
+      prefab: {fileID: 0}
+      weight: 2
+      widthCells: 7
+      heightCells: 8.8
+      pivotToVisibleBottomWorld: 1.75
+      cellOffset: {x: 0, y: 0, z: 0}
+      localOffsetWorld: {x: 0, y: 0}
+    - tile: {fileID: 11400000, guid: 49ad221d69f75804d98336ca8956e57e, type: 2}
+      prefab: {fileID: 0}
+      weight: 1.2
+      widthCells: 8.8
+      heightCells: 12.8
+      pivotToVisibleBottomWorld: 2.56
+      cellOffset: {x: 0, y: 2, z: 0}
+      localOffsetWorld: {x: 0, y: 0}
+    belowHorizonFillerTile: {fileID: 0}
+    fillerBottomY: -43
+    fillerTopOffsetCells: -2
+    padLeftCells: 2
+    padRightCells: 0
+    baseYOffset: 4
+    startZoneOnly: 1
+    startZoneWidthCells: 24
+    yOffsetRange: {x: 0, y: 0}
+    spacingCells: 9
+    maxJitterXCells: 1
+    spawnChance: 0.85
+    allowFlipX: 0
+    flipXChance: 0.25
+    scaleRange: {x: 1, y: 1}
+    tintColorA: {r: 1, g: 1, b: 1, a: 1}
+    tintColorB: {r: 1, g: 1, b: 1, a: 1}
+  - bandName: Background Hillside Accents (Disabled)
+    enabled: 0
+    mode: 2
+    targetLayer: 1
+    entries:
+    - tile: {fileID: 11400000, guid: 7ce6d6745a4a31040b413bb8d4f7f6e7, type: 2}
+      prefab: {fileID: 0}
+      weight: 1
+      widthCells: 17.5
+      heightCells: 3.6
+      pivotToVisibleBottomWorld: 0.71
+      cellOffset: {x: 0, y: 0, z: 0}
+      localOffsetWorld: {x: 0, y: 0}
+    belowHorizonFillerTile: {fileID: 0}
+    fillerBottomY: -43
+    fillerTopOffsetCells: -2
+    padLeftCells: 10
+    padRightCells: 30
+    baseYOffset: -2
+    startZoneOnly: 0
+    startZoneWidthCells: 28
+    yOffsetRange: {x: -1, y: 1}
+    spacingCells: 85
+    maxJitterXCells: 8
+    spawnChance: 0.2
+    allowFlipX: 1
+    flipXChance: 0.5
+    scaleRange: {x: 1, y: 1}
+    tintColorA: {r: 1, g: 1, b: 1, a: 1}
+    tintColorB: {r: 1, g: 1, b: 1, a: 1}
+  foregroundFrame:
+    enabled: 1
+    frameTile: {fileID: 11400000, guid: 346d40452471dc54ba12d6c7e67a1920, type: 2}
+    buildStartBoundaryPillar: 1
+    pillarWidthCells: 2
+    pillarHeightCells: 28
+    buildValleyOverhangs: 0
+    overhangChance: 0
+    minValleySpanCells: 10
+    overhangThicknessCells: 3
+    minClearanceAboveGroundCells: 10
+  readability:
+    landingEdgeClearanceCells: 1
+    minHeadroomAboveWalkableCells: 8
+    spawnSafeZoneCells: 2
+    goalSafeZoneCells: 1
+    maxPropsPerLevel: 250
+    applyLayerStylingOnGenerate: 1
+    warnOnCollidingPropTiles: 1
