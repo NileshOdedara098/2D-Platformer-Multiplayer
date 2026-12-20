@@ -13,7 +13,8 @@ namespace Platformer.Gameplay
         public override void Execute()
         {
             var player = model.player;
-            player.controlEnabled = true;
+            if (player != null && player.IsOwner)
+                player.controlEnabled = true;
         }
     }
 }

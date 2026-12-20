@@ -57,7 +57,6 @@ public class MatchMakerManager : MonoBehaviour
 
     // Add this variable to track player spawning
     private bool _playersSpawned = false;
-    private bool _waitingForPlayers = false;
     // Add new variable
     public bool _gameEnded = false;
 
@@ -366,7 +365,6 @@ public class MatchMakerManager : MonoBehaviour
 
             // Register for client connections
             NetworkManager.Singleton.OnClientConnectedCallback += OnClientConnectedForHost;
-            _waitingForPlayers = true;
             LogDebug("Host waiting for client connection...");
         }
         catch (Exception e)
@@ -602,7 +600,7 @@ public class MatchMakerManager : MonoBehaviour
 
         while (attempts < 30)
         {
-            levelGen = FindFirstObjectByType<LevelGenerator>();
+            levelGen = FindAnyObjectByType<LevelGenerator>();
             if (levelGen != null && levelGen.levelGenerated)
             {
                 LogDebug("Level generation complete. Spawning players...");
@@ -671,14 +669,17 @@ public class MatchMakerManager : MonoBehaviour
 
     #region UI Methods
 
-    // Add this method
-    [ClientRpc]
-    public void HandleGameEndClientRpc(ulong winnerId)
+    /// <summary>
+    /// Triggers the end-of-match UI and delayed return to menu on this client.
+    /// Invoked from networked <see cref="VictoryZone"/> / <see cref="GameController"/> RPCs
+    /// (because <see cref="MatchMakerManager"/> is a MonoBehaviour, NGO RPC attributes do not fire on it).
+    /// </summary>
+    public void HandleGameEnd(ulong winnerId)
     {
         if (_gameEnded) return;
         _gameEnded = true;
 
-        bool isWinner = (NetworkManager.Singleton.LocalClientId == winnerId);
+        bool isWinner = (NetworkManager.Singleton != null && NetworkManager.Singleton.LocalClientId == winnerId);
         StartCoroutine(ShowGameResult(isWinner, 3f));
         StartCoroutine(ReturnToMenuAfterDelay(10f));
     }
@@ -717,9 +718,9 @@ public class MatchMakerManager : MonoBehaviour
     {
         _gameEnded = false;
         _playersSpawned = false;
-        _waitingForPlayers = false;
         ManageButtons(true);
-        m_matchFindingStatusText.gameObject.SetActive(false);
+        if (m_matchFindingStatusText != null)
+            m_matchFindingStatusText.gameObject.SetActive(false);
     }
 
     void ManageButtons(bool state)
@@ -763,7 +764,7 @@ public class MatchMakerManager : MonoBehaviour
 
 #if UNITY_EDITOR
         // Add null check for destroyed UI objects
-        if (m_DebugPanel.m_DebugText != null)
+        if (m_DebugPanel != null && m_DebugPanel.m_DebugText != null)
         {
             m_DebugPanel.m_DebugText.text = logEntry + "\n" + m_DebugPanel.m_DebugText.text;
             if (m_DebugPanel.m_DebugText.text.Length > 10000)
@@ -788,7 +789,7 @@ public class MatchMakerManager : MonoBehaviour
 
     void UpdateAnalytics()
     {
-        if (m_DebugPanel.m_AnalyticsText == null) return;
+        if (m_DebugPanel == null || m_DebugPanel.m_AnalyticsText == null) return;
 
         TimeSpan uptime = DateTime.Now - m_StartTime;
         string successRate = m_ConnectionAttempts > 0 ?

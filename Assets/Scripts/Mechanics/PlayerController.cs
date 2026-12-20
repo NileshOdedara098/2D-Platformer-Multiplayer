@@ -96,9 +96,9 @@ namespace Platformer.Mechanics
                 Vector2 moveInput = moveAction.ReadValue<Vector2>();
                 move.x = moveInput.x;
 
-                // FIX: Proper jump input handling
-                bool jumpPressed = jumpAction.triggered && jumpAction.ReadValue<float>() > 0.5f;
-                bool jumpReleased = !jumpAction.triggered || jumpAction.ReadValue<float>() < 0.5f;
+                // Proper jump input handling (Input System 6.7)
+                bool jumpPressed = jumpAction.WasPressedThisFrame();
+                bool jumpReleased = jumpAction.WasReleasedThisFrame();
 
                 // FIX: Use IsGrounded instead of jumpState for jump initiation
                 if (IsGrounded && jumpPressed)
@@ -125,10 +125,11 @@ namespace Platformer.Mechanics
             base.Update();
         }
 
-        void OnDestroy()
+        public override void OnDestroy()
         {
             inputWrapper?.Disable();
             inputWrapper?.Dispose(); // Disposes the InputActionAsset and avoids memory leak
+            base.OnDestroy();
         }
 
         void UpdateJumpState()
@@ -156,6 +157,7 @@ namespace Platformer.Mechanics
                     }
                     break;
                 case JumpState.Landed:
+                    // Properly transition to Grounded state
                     jumpState = JumpState.Grounded;
                     break;
             }
@@ -165,8 +167,7 @@ namespace Platformer.Mechanics
         {
             if (jump && IsGrounded)
             {
-                velocity.y = jumpTakeOffSpeed * GameController.Instance.model.jumpModifier;
-                // velocity.y = jumpTakeOffSpeed * model.jumpModifier;
+                velocity.y = jumpTakeOffSpeed * (GameController.Instance != null ? GameController.Instance.model.jumpModifier : model.jumpModifier);
                 jump = false;
             }
             else if (stopJump)
@@ -174,8 +175,7 @@ namespace Platformer.Mechanics
                 stopJump = false;
                 if (velocity.y > 0)
                 {
-                    velocity.y = velocity.y * GameController.Instance.model.jumpDeceleration;
-                    // velocity.y = velocity.y * model.jumpDeceleration;
+                    velocity.y = velocity.y * (GameController.Instance != null ? GameController.Instance.model.jumpDeceleration : model.jumpDeceleration);
                 }
             }
 
@@ -186,8 +186,6 @@ namespace Platformer.Mechanics
 
             animator.SetBool("grounded", grounded.Value);
             animator.SetFloat("velocityX", velocityX.Value);
-            //animator.SetBool("grounded", IsGrounded);
-            //animator.SetFloat("velocityX", Mathf.Abs(velocity.x) / maxSpeed);
 
             targetVelocity = move * maxSpeed;
         }
@@ -268,12 +266,11 @@ namespace Platformer.Mechanics
 
         public void HandleDeath()
         {
-            netControlEnabled.Value = false;
+            SetControlEnabled(false);
             HandleDeathEffects();
-            StartCoroutine(RespawnAfterDelay(2f)); // This was missing
+            StartCoroutine(RespawnAfterDelay(2f));
         }
 
-        // Add this missing method        
         private void HandleDeathEffects()
         {
             if (IsOwner)
@@ -282,12 +279,14 @@ namespace Platformer.Mechanics
                 animator.SetBool("dead", true);
                 if (audioSource && ouchAudio)
                     audioSource.PlayOneShot(ouchAudio);
-                GameController.Instance.model.virtualCamera.Follow = null;
-                GameController.Instance.model.virtualCamera.LookAt = null;
+                if (GameController.Instance != null && GameController.Instance.model.virtualCamera != null)
+                {
+                    GameController.Instance.model.virtualCamera.Follow = null;
+                    GameController.Instance.model.virtualCamera.LookAt = null;
+                }
             }
         }
 
-        // Add this missing coroutine
         private IEnumerator RespawnAfterDelay(float delay)
         {
             yield return new WaitForSeconds(delay);
@@ -296,17 +295,42 @@ namespace Platformer.Mechanics
 
         private void Respawn()
         {
-            Teleport(GameController.Instance.model.spawnPoint.transform.position);
-            netControlEnabled.Value = true;
+            if (GameController.Instance != null && GameController.Instance.model.spawnPoint != null)
+            {
+                Teleport(GameController.Instance.model.spawnPoint.transform.position);
+            }
+            SetControlEnabled(true);
 
             if (IsOwner)
             {
                 animator.SetBool("dead", false);
                 if (audioSource && respawnAudio)
                     audioSource.PlayOneShot(respawnAudio);
-                GameController.Instance.model.virtualCamera.Follow = transform;
-                GameController.Instance.model.virtualCamera.LookAt = transform;
+                if (GameController.Instance != null && GameController.Instance.model.virtualCamera != null)
+                {
+                    GameController.Instance.model.virtualCamera.Follow = transform;
+                    GameController.Instance.model.virtualCamera.LookAt = transform;
+                }
             }
+        }
+
+        private void SetControlEnabled(bool enabled)
+        {
+            if (!IsSpawned) return;
+            if (IsServer)
+            {
+                netControlEnabled.Value = enabled;
+            }
+            else if (IsOwner)
+            {
+                SetControlEnabledRpc(enabled);
+            }
+        }
+
+        [Rpc(SendTo.Server)]
+        private void SetControlEnabledRpc(bool enabled)
+        {
+            netControlEnabled.Value = enabled;
         }
     }
 }

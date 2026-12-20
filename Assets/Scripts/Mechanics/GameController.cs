@@ -50,23 +50,39 @@ namespace Platformer.Mechanics
 
         public void HandleGameCompletion(ulong winnerId)
         {
-            if (IsServer)
+            if (!IsServer) return;
+
+            if (NetworkManager.Singleton != null)
             {
-                PlayerWonClientRpc(winnerId);
+                foreach (var client in NetworkManager.Singleton.ConnectedClientsList)
+                {
+                    var playerController = client.PlayerObject != null
+                        ? client.PlayerObject.GetComponent<PlayerController>()
+                        : null;
+                    if (playerController != null)
+                    {
+                        playerController.netControlEnabled.Value = false;
+                    }
+                }
             }
+
+            PlayerWonClientRpc(winnerId);
         }
 
         [ClientRpc]
         private void PlayerWonClientRpc(ulong winnerId)
         {
-            PlayerController localPlayer = NetworkManager.Singleton.LocalClient?.PlayerObject?.GetComponent<PlayerController>();
-            if (localPlayer != null)
+            PlayerController localPlayer = NetworkManager.Singleton != null
+                ? NetworkManager.Singleton.LocalClient?.PlayerObject?.GetComponent<PlayerController>()
+                : null;
+            if (localPlayer != null && localPlayer.OwnerClientId == winnerId && localPlayer.animator != null)
             {
-                localPlayer.netControlEnabled.Value = false;
-                if (localPlayer.OwnerClientId == winnerId)
-                {
-                    localPlayer.animator.SetTrigger("victory");
-                }
+                localPlayer.animator.SetTrigger("victory");
+            }
+
+            if (MatchMakerManager.Instance != null)
+            {
+                MatchMakerManager.Instance.HandleGameEnd(winnerId);
             }
         }
     }

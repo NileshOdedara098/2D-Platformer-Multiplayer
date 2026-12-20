@@ -35,12 +35,10 @@ namespace Platformer.Gameplay
 
             if (localPlayer != null)
             {
-                // Only play animation for the winner
+                // Only play animation for the winner; control disable is server-authoritative in VictoryZone/GameController.
                 if (isWinner && localPlayer.OwnerClientId == winnerId)
                 {
-                    // Additional game completion logic could go here
                     localPlayer.animator.SetTrigger("victory");
-                    model.player.controlEnabled = false;
                 }
             }
         }

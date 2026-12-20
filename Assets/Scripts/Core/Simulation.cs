@@ -124,7 +124,6 @@ namespace Platformer.Core
                     ev.ExecuteEvent();
                 }
 
-                ev.ExecuteEvent();
                 if (ev.tick > tick)
                 {
                     //event was rescheduled, so do not return it to the pool.
