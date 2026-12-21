@@ -34,6 +34,7 @@ namespace Platformer.Networking
         public event Action<string> OnConnectionRejected;
         public event Action OnConnected;
         public event Action<string> OnDisconnected;
+        public event Action<string> OnRoomCodeChanged;
 
         public bool IsConnecting { get; private set; }
         public string ActiveRoomCode { get; private set; }
@@ -138,7 +139,7 @@ namespace Platformer.Networking
 
         public Task<bool> ConnectQuickMatchAsync()
         {
-            ActiveRoomCode = null;
+            SetActiveRoomCode(null);
             return ConnectWithPayloadAsync(EncodeQuickMatchPayload(), "Joining quick match...");
         }
 
@@ -153,8 +154,14 @@ namespace Platformer.Networking
                 return Task.FromResult(false);
             }
 
-            ActiveRoomCode = normalized;
+            SetActiveRoomCode(normalized);
             return ConnectWithPayloadAsync(EncodePrivateRoomPayload(normalized), $"Joining room {normalized}...");
+        }
+
+        private void SetActiveRoomCode(string roomCode)
+        {
+            ActiveRoomCode = roomCode;
+            OnRoomCodeChanged?.Invoke(ActiveRoomCode);
         }
 
         public void Disconnect(string statusMessage = "Disconnected.")

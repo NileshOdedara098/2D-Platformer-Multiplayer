@@ -1,5 +1,6 @@
 ﻿using Platformer.Mechanics;
 using Platformer.Networking;
+using Platformer.UI;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -212,7 +213,16 @@ public class MatchMakerManager : MonoBehaviour
     private void HandleMultiRoomConnected()
     {
         StopStatusAnimation();
-        if (m_MenuObject != null) m_MenuObject.enabled = false;
+        if (GameUIStateMachine.Instance != null)
+        {
+            string roomCode = RoomClientConnector.Instance != null ? RoomClientConnector.Instance.ActiveRoomCode : null;
+            int count = NetworkManager.Singleton != null ? NetworkManager.Singleton.ConnectedClientsIds.Count : 1;
+            GameUIStateMachine.Instance.ShowLobby(roomCode, count, 4);
+        }
+        else if (m_MenuObject != null)
+        {
+            m_MenuObject.enabled = false;
+        }
     }
 
     private void HandleMultiRoomRejected(string reason)
@@ -256,9 +266,16 @@ public class MatchMakerManager : MonoBehaviour
         NetworkManager.Singleton.Shutdown();
 
         // Return to menu
-        m_MenuObject.enabled = (true);
-        ManageButtons(true);
-        UpdateStatusText("Connection lost. Try again.");
+        if (GameUIStateMachine.Instance != null)
+        {
+            GameUIStateMachine.Instance.ShowDisconnected("Connection lost. Try again.");
+        }
+        else
+        {
+            m_MenuObject.enabled = (true);
+            ManageButtons(true);
+            UpdateStatusText("Connection lost. Try again.");
+        }
         m_FailedConnections++;
         m_LastError = "Disconnected";
         UpdateAnalytics();
@@ -276,6 +293,10 @@ public class MatchMakerManager : MonoBehaviour
         if (useDedicatedServerMultiRoom && RoomClientConnector.Instance != null)
         {
             ManageButtons(false);
+            if (GameUIStateMachine.Instance != null)
+            {
+                GameUIStateMachine.Instance.ShowMatchmaking("Joining Room...");
+            }
             StartStatusAnimation();
             bool started = await RoomClientConnector.Instance.ConnectQuickMatchAsync();
             if (!started)
@@ -286,6 +307,10 @@ public class MatchMakerManager : MonoBehaviour
         }
 
         ManageButtons(false);
+        if (GameUIStateMachine.Instance != null)
+        {
+            GameUIStateMachine.Instance.ShowMatchmaking("Finding Match...");
+        }
         StartStatusAnimation();
 
         try
@@ -448,6 +473,10 @@ public class MatchMakerManager : MonoBehaviour
 
             // Register for client connections
             NetworkManager.Singleton.OnClientConnectedCallback += OnClientConnectedForHost;
+            if (GameUIStateMachine.Instance != null)
+            {
+                GameUIStateMachine.Instance.ShowLobby(_joinCode, 1, 2);
+            }
             LogDebug("Host waiting for client connection...");
         }
         catch (Exception e)
@@ -630,7 +659,14 @@ public class MatchMakerManager : MonoBehaviour
         // Update UI for local player
         if (clientId == NetworkManager.Singleton.LocalClientId)
         {
-            if (m_MenuObject != null)
+            if (GameUIStateMachine.Instance != null)
+            {
+                string activeCode = RoomClientConnector.Instance != null ? RoomClientConnector.Instance.ActiveRoomCode : _joinCode;
+                int count = NetworkManager.Singleton != null ? NetworkManager.Singleton.ConnectedClientsIds.Count : 1;
+                GameUIStateMachine.Instance.UpdateLobbyInfo(activeCode, count, 4);
+                GameUIStateMachine.Instance.StartCountdown(3);
+            }
+            else if (m_MenuObject != null)
             {
                 LogDebug("[UI] Hiding menu object");
                 m_MenuObject.enabled = (false);
@@ -771,13 +807,20 @@ public class MatchMakerManager : MonoBehaviour
     {
         yield return new WaitForSeconds(delay);
 
-        // Show menu with result text
-        m_MenuObject.enabled = (true);
+        if (GameUIStateMachine.Instance != null)
+        {
+            GameUIStateMachine.Instance.ShowRoundOver(isWinner, "Returning to menu...");
+        }
+        else
+        {
+            // Show menu with result text
+            m_MenuObject.enabled = (true);
 
-        UpdateStatusText(isWinner ? "You Win!!!" : "You Lose!!!");
+            UpdateStatusText(isWinner ? "You Win!!!" : "You Lose!!!");
 
-        // Disable play button
-        ManageButtons(false);
+            // Disable play button
+            ManageButtons(false);
+        }
     }
 
     private IEnumerator ReturnToMenuAfterDelay(float delay)
@@ -828,6 +871,13 @@ public class MatchMakerManager : MonoBehaviour
     void ReturnToMenuWithError(string error)
     {
         StopStatusAnimation();
+
+        if (GameUIStateMachine.Instance != null)
+        {
+            GameUIStateMachine.Instance.ShowDisconnected(error);
+            ManageButtons(true);
+            return;
+        }
 
         if (m_matchFindingStatusText != null)
         {
