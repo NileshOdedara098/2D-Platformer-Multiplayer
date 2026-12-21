@@ -296,6 +296,11 @@ namespace Platformer.Mechanics
 
             if (!patrolling)
             {
+                if (IsSpawned && (start.sqrMagnitude > 0.0001f || end.sqrMagnitude > 0.0001f))
+                {
+                    transform.position = new Vector3(start.x, start.y, transform.position.z);
+                    lastPos = start;
+                }
                 if (animator != null)
                 {
                     animator.SetBool(AnimGrounded, true);
