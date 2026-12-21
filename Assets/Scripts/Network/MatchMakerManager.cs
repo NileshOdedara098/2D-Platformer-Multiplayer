@@ -1,4 +1,5 @@
 ﻿using Platformer.Mechanics;
+using Platformer.Networking;
 using System;
 using System.Collections;
 using System.Collections.Generic;
@@ -31,6 +32,10 @@ public class MatchMakerManager : MonoBehaviour
     public static MatchMakerManager Instance = null;
 
     #region Variables
+
+    [Header("Multi-Room Dedicated Server Mode")]
+    [Tooltip("When enabled and a RoomClientConnector is present, Play() connects to the multi-room dedicated server instead of UGS Relay/Lobby.")]
+    [SerializeField] private bool useDedicatedServerMultiRoom = true;
 
     [SerializeField] private GameObject m_PlayerPrefab;
     [SerializeField] private DebugPanelUI m_DebugPrefab;
@@ -67,6 +72,11 @@ public class MatchMakerManager : MonoBehaviour
 
     async void Awake()
     {
+#if UNITY_SERVER
+        // Headless dedicated servers use MultiRoomManager directly (no client UI, controls, or anonymous auth).
+        gameObject.SetActive(false);
+        return;
+#else
         if (Instance == null)
         {
             Instance = this;
@@ -103,7 +113,13 @@ public class MatchMakerManager : MonoBehaviour
             eventSystem.transform.SetParent(transform);
         }
 
-        // Services initialization
+        // Services initialization (only needed for legacy Relay/Lobby mode)
+        if (useDedicatedServerMultiRoom && (RoomClientConnector.Instance != null || FindAnyObjectByType<RoomClientConnector>() != null))
+        {
+            UpdateAnalytics();
+            return;
+        }
+
         if (!UnityServices.State.Equals(ServicesInitializationState.Initialized))
         {
             try
@@ -137,16 +153,43 @@ public class MatchMakerManager : MonoBehaviour
         }
 
         UpdateAnalytics();
+#endif
     }
 
     void Start()
     {
-        m_StartButton.onClick.AddListener(() => Play());
-        NetworkManager.Singleton.OnClientDisconnectCallback += OnClientDisconnected;
+#if UNITY_SERVER
+        return;
+#else
+        if (m_StartButton != null)
+            m_StartButton.onClick.AddListener(OnPlayButtonClicked);
+
+        if (RoomClientConnector.Instance != null && useDedicatedServerMultiRoom)
+        {
+            RoomClientConnector.Instance.OnConnected += HandleMultiRoomConnected;
+            RoomClientConnector.Instance.OnConnectionRejected += HandleMultiRoomRejected;
+            RoomClientConnector.Instance.OnDisconnected += HandleMultiRoomDisconnected;
+        }
+
+        if (NetworkManager.Singleton != null)
+        {
+            NetworkManager.Singleton.OnClientDisconnectCallback += OnClientDisconnected;
+        }
+#endif
     }
 
     void OnDestroy()
     {
+        if (m_StartButton != null)
+            m_StartButton.onClick.RemoveListener(OnPlayButtonClicked);
+
+        if (RoomClientConnector.Instance != null)
+        {
+            RoomClientConnector.Instance.OnConnected -= HandleMultiRoomConnected;
+            RoomClientConnector.Instance.OnConnectionRejected -= HandleMultiRoomRejected;
+            RoomClientConnector.Instance.OnDisconnected -= HandleMultiRoomDisconnected;
+        }
+
         // Cancel any ongoing polling
         if (_pollingCts != null)
         {
@@ -159,6 +202,34 @@ public class MatchMakerManager : MonoBehaviour
             NetworkManager.Singleton.OnClientDisconnectCallback -= OnClientDisconnected;
             NetworkManager.Singleton.OnClientConnectedCallback -= OnClientConnectedForHost;
         }
+    }
+
+    private void OnPlayButtonClicked()
+    {
+        Play();
+    }
+
+    private void HandleMultiRoomConnected()
+    {
+        StopStatusAnimation();
+        if (m_MenuObject != null) m_MenuObject.enabled = false;
+    }
+
+    private void HandleMultiRoomRejected(string reason)
+    {
+        m_FailedConnections++;
+        m_LastError = reason;
+        ReturnToMenuWithError(string.IsNullOrEmpty(reason) ? "Connection rejected." : reason);
+        UpdateAnalytics();
+    }
+
+    private void HandleMultiRoomDisconnected(string reason)
+    {
+        if (_gameEnded) return;
+        m_FailedConnections++;
+        m_LastError = reason;
+        ReturnToMenuWithError(string.IsNullOrEmpty(reason) ? "Connection lost. Try again." : reason);
+        UpdateAnalytics();
     }
 
     void Update()
@@ -201,6 +272,18 @@ public class MatchMakerManager : MonoBehaviour
     {
         m_ConnectionAttempts++;
         UpdateAnalytics();
+
+        if (useDedicatedServerMultiRoom && RoomClientConnector.Instance != null)
+        {
+            ManageButtons(false);
+            StartStatusAnimation();
+            bool started = await RoomClientConnector.Instance.ConnectQuickMatchAsync();
+            if (!started)
+            {
+                ManageButtons(true);
+            }
+            return;
+        }
 
         ManageButtons(false);
         StartStatusAnimation();
@@ -701,8 +784,12 @@ public class MatchMakerManager : MonoBehaviour
     {
         yield return new WaitForSeconds(delay);
 
-        // Shutdown network
-        if (NetworkManager.Singleton != null)
+        // Shutdown network cleanly without triggering an error banner
+        if (RoomClientConnector.Instance != null)
+        {
+            RoomClientConnector.Instance.Disconnect(string.Empty);
+        }
+        else if (NetworkManager.Singleton != null)
         {
             NetworkManager.Singleton.Shutdown();
         }

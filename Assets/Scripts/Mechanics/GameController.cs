@@ -1,5 +1,7 @@
+using System.Collections.Generic;
 using Platformer.Core;
 using Platformer.Model;
+using Platformer.Networking;
 using Unity.Netcode;
 using UnityEngine;
 
@@ -20,6 +22,8 @@ namespace Platformer.Mechanics
         //shared reference when the scene loads, allowing the model to be
         //conveniently configured inside the inspector.
         public PlatformerModel model = Simulation.GetModel<PlatformerModel>();
+
+        private readonly List<ulong> _roomClientBuffer = new List<ulong>(4);
 
         void OnEnable()
         {
@@ -48,9 +52,24 @@ namespace Platformer.Mechanics
             if (Instance == this) Simulation.Tick();
         }
 
-        public void HandleGameCompletion(ulong winnerId)
+        public void HandleGameCompletion(ulong winnerId, int roomId = RoomEntity.UnassignedRoomId)
         {
             if (!IsServer) return;
+
+            if (MultiRoomManager.Instance != null && roomId != RoomEntity.UnassignedRoomId)
+            {
+                MultiRoomManager.Instance.MarkRoomMatchEnded(roomId);
+                MultiRoomManager.Instance.GetClientsInRoom(roomId, _roomClientBuffer);
+
+                if (_roomClientBuffer.Count == 0) return;
+
+                var rpcParams = new ClientRpcParams
+                {
+                    Send = new ClientRpcSendParams { TargetClientIds = _roomClientBuffer.ToArray() }
+                };
+                PlayerWonClientRpc(winnerId, rpcParams);
+                return;
+            }
 
             if (NetworkManager.Singleton != null)
             {
@@ -70,8 +89,9 @@ namespace Platformer.Mechanics
         }
 
         [ClientRpc]
-        private void PlayerWonClientRpc(ulong winnerId)
+        private void PlayerWonClientRpc(ulong winnerId, ClientRpcParams clientRpcParams = default)
         {
+#if !UNITY_SERVER
             PlayerController localPlayer = NetworkManager.Singleton != null
                 ? NetworkManager.Singleton.LocalClient?.PlayerObject?.GetComponent<PlayerController>()
                 : null;
@@ -84,6 +104,7 @@ namespace Platformer.Mechanics
             {
                 MatchMakerManager.Instance.HandleGameEnd(winnerId);
             }
+#endif
         }
     }
 }

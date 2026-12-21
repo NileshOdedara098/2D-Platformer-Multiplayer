@@ -20,6 +20,7 @@ namespace Platformer.Gameplay
 
         public override void Execute()
         {
+#if !UNITY_SERVER
             // Find the local player
             PlayerController localPlayer = null;
             if (NetworkManager.Singleton != null)
@@ -36,11 +37,12 @@ namespace Platformer.Gameplay
             if (localPlayer != null)
             {
                 // Only play animation for the winner; control disable is server-authoritative in VictoryZone/GameController.
-                if (isWinner && localPlayer.OwnerClientId == winnerId)
+                if (isWinner && localPlayer.OwnerClientId == winnerId && localPlayer.animator != null)
                 {
                     localPlayer.animator.SetTrigger("victory");
                 }
             }
+#endif
         }
     }
 }

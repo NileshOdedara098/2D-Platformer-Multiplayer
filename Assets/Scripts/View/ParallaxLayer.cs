@@ -24,21 +24,29 @@ namespace Platformer.View
 
         void Awake()
         {
+#if UNITY_SERVER
+            enabled = false;
+            return;
+#else
             _initialPosition = transform.position;
             TryResolveCamera();
+#endif
         }
 
         void OnEnable()
         {
+#if !UNITY_SERVER
             if (!_hasBaseline)
             {
                 _initialPosition = transform.position;
                 TryResolveCamera();
             }
+#endif
         }
 
         void LateUpdate()
         {
+#if !UNITY_SERVER
             if (_camera == null)
             {
                 if (!TryResolveCamera()) return;
@@ -57,6 +65,7 @@ namespace Platformer.View
             {
                 transform.position = Vector3.Scale(_camera.position, movementScale);
             }
+#endif
         }
 
         /// <summary>

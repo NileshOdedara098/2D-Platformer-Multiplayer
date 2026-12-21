@@ -30,6 +30,9 @@ namespace Platformer.Mechanics
             if (tokens == null || tokens.Length == 0)
                 FindAllTokensInScene();
             RegisterTokens(tokens);
+#if UNITY_SERVER
+            enabled = false;
+#endif
         }
 
         /// <summary>
@@ -53,6 +56,9 @@ namespace Platformer.Mechanics
 
         void Update()
         {
+#if UNITY_SERVER
+            return;
+#else
             if (tokens == null || tokens.Length == 0 || frameRate <= 0.01f) return;
 
             bool useServerClock = NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
@@ -92,6 +98,7 @@ namespace Platformer.Mechanics
                 }
                 nextFrameTime = Time.time;
             }
+#endif
         }
     }
 }

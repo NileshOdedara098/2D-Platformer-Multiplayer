@@ -69,6 +69,9 @@ namespace Platformer.Mechanics
             sprites = collectedAnimation != null && collectedAnimation.Length > 0 ? collectedAnimation : idleAnimation;
             collected = true;
 
+#if UNITY_SERVER
+            gameObject.SetActive(false);
+#else
             if (controller == null)
             {
                 gameObject.SetActive(false);
@@ -80,6 +83,7 @@ namespace Platformer.Mechanics
                 ev.token = this;
                 ev.player = player;
             }
+#endif
         }
     }
 }

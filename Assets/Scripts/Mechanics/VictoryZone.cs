@@ -1,34 +1,64 @@
+using System.Collections.Generic;
+using Platformer.Networking;
 using Unity.Netcode;
 using UnityEngine;
 
 namespace Platformer.Mechanics
 {
     /// <summary>
-    /// Marks a trigger as a VictoryZone, ending the multiplayer match on server authority.
+    /// Marks a trigger as a VictoryZone, ending only the owning room's match on server authority
+    /// without interrupting any other concurrent rooms on the dedicated server.
     /// </summary>
     public class VictoryZone : NetworkBehaviour
     {
         private bool _matchEnded;
+        private RoomEntity _roomEntity;
+        private readonly List<ulong> _roomClientIds = new List<ulong>(4);
+
+        private void Awake()
+        {
+            _roomEntity = GetComponent<RoomEntity>();
+        }
 
         void OnTriggerEnter2D(Collider2D collider)
         {
             if (!IsServer || _matchEnded) return;
 
             var player = collider.GetComponent<PlayerController>();
-            if (player != null)
-            {
-                _matchEnded = true;
+            if (player == null) return;
 
-                // Disable control server-authoritatively for all connected players.
-                if (GameController.Instance != null)
+            if (_roomEntity == null) _roomEntity = GetComponent<RoomEntity>();
+            int roomId = _roomEntity != null ? _roomEntity.EffectiveRoomId : RoomEntity.UnassignedRoomId;
+
+            if (roomId != RoomEntity.UnassignedRoomId)
+            {
+                var playerRoom = player.GetComponent<RoomEntity>();
+                if (playerRoom != null && playerRoom.EffectiveRoomId != roomId)
                 {
-                    GameController.Instance.HandleGameCompletion(player.OwnerClientId);
+                    return;
                 }
-                else
+            }
+
+            _matchEnded = true;
+
+            if (GameController.Instance != null)
+            {
+                GameController.Instance.HandleGameCompletion(player.OwnerClientId, roomId);
+            }
+            else if (MultiRoomManager.Instance != null && roomId != RoomEntity.UnassignedRoomId)
+            {
+                MultiRoomManager.Instance.MarkRoomMatchEnded(roomId);
+                MultiRoomManager.Instance.GetClientsInRoom(roomId, _roomClientIds);
+                var rpcParams = new ClientRpcParams
                 {
-                    DisableAllPlayersControlServer();
-                    VictoryClientRpc(player.OwnerClientId);
-                }
+                    Send = new ClientRpcSendParams { TargetClientIds = _roomClientIds.ToArray() }
+                };
+                VictoryClientRpc(player.OwnerClientId, rpcParams);
+            }
+            else
+            {
+                DisableAllPlayersControlServer();
+                VictoryClientRpc(player.OwnerClientId);
             }
         }
 
@@ -46,8 +76,9 @@ namespace Platformer.Mechanics
         }
 
         [ClientRpc]
-        private void VictoryClientRpc(ulong winnerId)
+        private void VictoryClientRpc(ulong winnerId, ClientRpcParams clientRpcParams = default)
         {
+#if !UNITY_SERVER
             PlayerController localPlayer = NetworkManager.Singleton != null
                 ? NetworkManager.Singleton.LocalClient?.PlayerObject?.GetComponent<PlayerController>()
                 : null;
@@ -60,6 +91,7 @@ namespace Platformer.Mechanics
             {
                 MatchMakerManager.Instance.HandleGameEnd(winnerId);
             }
+#endif
         }
     }
 }

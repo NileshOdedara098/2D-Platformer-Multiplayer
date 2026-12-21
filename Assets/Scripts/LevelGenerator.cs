@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Platformer.Generation;
 using Platformer.Mechanics;
 using Platformer.Movement;
+using Platformer.Networking;
 using Platformer.View;
 using Unity.Cinemachine;
 using Unity.Netcode;
@@ -77,10 +78,18 @@ public class LevelGenerator : NetworkBehaviour
     public int levelLength;
     private int currentY = 0;
 
+    [Header("Room-Local Bounds")]
+    [Tooltip("Y threshold relative to this room's origin below which a player respawns.")]
+    public float deathPlaneLocalY = -10f;
+    [Tooltip("Optional DeathZone child collider resized to match the generated level width.")]
+    public BoxCollider2D roomDeathZoneCollider;
+
     [Header("Difficulty Settings")]
     public AnimationCurve difficultyCurve;
     public int difficultyCheckpoints = 5;
     private float[] difficultyStops;
+
+    private RoomEntity roomEntity;
 
     // Network variables
     public NetworkVariable<int> levelSeed = new NetworkVariable<int>();
@@ -125,6 +134,21 @@ public class LevelGenerator : NetworkBehaviour
 
     #region Unity Default Methods
 
+    private void Awake()
+    {
+        roomEntity = GetComponent<RoomEntity>();
+        if (roomDeathZoneCollider == null)
+        {
+            Transform dz = transform.Find("Grid/DeathZone");
+            if (dz == null)
+            {
+                DeathZone dzComp = GetComponentInChildren<DeathZone>(includeInactive: true);
+                if (dzComp != null) dz = dzComp.transform;
+            }
+            if (dz != null) roomDeathZoneCollider = dz.GetComponent<BoxCollider2D>();
+        }
+    }
+
     private void OnDisable()
     {
         if (Application.isPlaying)
@@ -142,19 +166,48 @@ public class LevelGenerator : NetworkBehaviour
         base.OnDestroy();
     }
 
+    /// <summary>Returns this level's assigned room ID (or <see cref="RoomEntity.UnassignedRoomId"/> in single-room/offline mode).</summary>
+    public int GetRoomId()
+    {
+        if (roomEntity == null) roomEntity = GetComponent<RoomEntity>();
+        return roomEntity != null ? roomEntity.EffectiveRoomId : RoomEntity.UnassignedRoomId;
+    }
+
+    /// <summary>Returns the world-space origin of this level's room.</summary>
+    public Vector3 GetRoomOrigin()
+    {
+        if (roomEntity == null) roomEntity = GetComponent<RoomEntity>();
+        int rid = roomEntity != null ? roomEntity.EffectiveRoomId : RoomEntity.UnassignedRoomId;
+        if (rid >= 0) return MultiRoomManager.GetRoomOrigin(rid);
+        return transform.position;
+    }
+
+    /// <summary>Returns the authoritative world spawn position for players entering this room.</summary>
+    public Vector3 GetRoomSpawnWorldPosition()
+    {
+        Vector2 cellSize = GetCellSize();
+        if (groundTilemap != null && terrainMap.groundTopCells.Count > 0)
+        {
+            Vector3Int spawnCell = new Vector3Int(terrainMap.spawnX, terrainMap.spawnY, 0);
+            return groundTilemap.CellToWorld(spawnCell) + new Vector3(cellSize.x * 0.5f, cellSize.y + 1.1f, 0f);
+        }
+        return GetRoomOrigin() + new Vector3(1.2f, 1.5f, 0f);
+    }
+
     #endregion
 
     #region Network Methods
 
     public override void OnNetworkSpawn()
     {
+        if (roomEntity == null) roomEntity = GetComponent<RoomEntity>();
         collectedTokenIndices.OnListChanged += OnCollectedTokensChanged;
 
         if (IsServer)
         {
             collectedTokenIndices.Clear();
             totalEnemiesDefeated.Value = 0;
-            var seedRng = new System.Random((int)System.DateTime.Now.Ticks);
+            var seedRng = new System.Random(unchecked((int)System.DateTime.Now.Ticks + Mathf.Max(0, GetRoomId()) * 7919));
             int seed = seedRng.Next();
             GenerateLevel(seed);
             // Publish the verified winning seed so all clients generate the exact same layout on try 1.
@@ -162,6 +215,10 @@ public class LevelGenerator : NetworkBehaviour
         }
         else
         {
+            if (roomEntity != null && roomEntity.EffectiveRoomId >= 0)
+            {
+                transform.position = GetRoomOrigin();
+            }
             levelSeed.OnValueChanged += OnSeedChanged;
             if (levelSeed.Value != 0)
             {
@@ -179,6 +236,10 @@ public class LevelGenerator : NetworkBehaviour
 
     private void OnSeedChanged(int _, int newSeed)
     {
+        if (roomEntity != null && roomEntity.EffectiveRoomId >= 0)
+        {
+            transform.position = GetRoomOrigin();
+        }
         GenerateLevel(newSeed);
     }
 
@@ -201,8 +262,19 @@ public class LevelGenerator : NetworkBehaviour
     }
 
     [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-    public void NotifyTokenCollectedServerRpc(int tokenIndex)
+    public void NotifyTokenCollectedServerRpc(int tokenIndex, RpcParams rpcParams = default)
     {
+        if (MultiRoomManager.Instance != null)
+        {
+            int levelRoomId = GetRoomId();
+            if (levelRoomId != RoomEntity.UnassignedRoomId &&
+                (!MultiRoomManager.Instance.TryGetClientRoom(rpcParams.Receive.SenderClientId, out int senderRoomId) ||
+                 senderRoomId != levelRoomId))
+            {
+                return;
+            }
+        }
+
         if (tokenIndex < 0 || tokenIndex >= spawnedTokens.Count) return;
         if (!collectedTokenIndices.Contains(tokenIndex))
         {
@@ -267,7 +339,9 @@ public class LevelGenerator : NetworkBehaviour
             staticEnemyCount = 0;
             patrollingEnemyCount = 0;
 
+#if !UNITY_SERVER
             ApplyLayerStylingFromProfile();
+#endif
 
             // Pass 1: Deterministic Traversal Skeleton (physics-validated against MovementConfig)
             int startAreaMaxX;
@@ -302,12 +376,17 @@ public class LevelGenerator : NetworkBehaviour
 
             // Pass 2: Terrain Skinning, Auto-Tiling & Recessed Valley Silhouettes
             Pass2_SkinTerrain();
+            UpdateRoomDeathZoneCollider();
 
-            // Pass 3: Context-Aware Prop Dressing (Poisson spacing, anchor+accent clusters, edge safety)
+#if !UNITY_SERVER
+            // Pass 3: Context-Aware Prop Dressing (purely visual — skipped on headless server)
             Pass3_DressContextualProps();
 
-            // Pass 4: Parallax Background Bands & Foreground Framing
+            // Pass 4: Parallax Background Bands & Foreground Framing (server only keeps physical start wall collider)
             Pass4_PopulateParallaxAndFraming();
+#else
+            PopulateStartBoundaryWallOnly();
+#endif
 
             // Pass 5: Deterministic Collectible Token Arcs over gaps & floating platforms (synced via NetworkList)
             Pass5_PopulateTokenArcs();
@@ -316,6 +395,10 @@ public class LevelGenerator : NetworkBehaviour
             Pass6_SpawnEnemies(enemyPlans);
 
             RefreshAllTilemapBounds();
+
+#if !UNITY_SERVER
+            RefreshParallaxBaselines();
+#endif
 
             if (IsNetworkServerListening())
             {
@@ -727,6 +810,7 @@ public class LevelGenerator : NetworkBehaviour
         }
 
         // 4. Recessed cave/cliff silhouette backdrops behind valleys (SampleScene TileGroundDark pattern)
+#if !UNITY_SERVER
         if (skin != null && skin.enableBackgroundCliffBackdrop && skin.backgroundBackdropTile != null && backgroundTilemap != null)
         {
             int pad = skin.backdropHorizontalPadding;
@@ -754,6 +838,53 @@ public class LevelGenerator : NetworkBehaviour
                     }
                 }
             }
+        }
+#endif
+    }
+
+    private void UpdateRoomDeathZoneCollider()
+    {
+        if (roomDeathZoneCollider == null || groundTilemap == null) return;
+
+        Vector2 cellSize = GetCellSize();
+        int maxX = terrainMap.maxX == int.MinValue ? Mathf.Max(120, levelLength + 20) : terrainMap.maxX;
+        float minLocalX = -20f * cellSize.x;
+        float maxLocalX = (maxX + 40f) * cellSize.x;
+        float width = Mathf.Max(100f, maxLocalX - minLocalX);
+        float centerLocalX = (minLocalX + maxLocalX) * 0.5f;
+
+        Vector3 localPos = roomDeathZoneCollider.transform.localPosition;
+        localPos.x = centerLocalX;
+        localPos.y = deathPlaneLocalY;
+        roomDeathZoneCollider.transform.localPosition = localPos;
+        roomDeathZoneCollider.offset = Vector2.zero;
+        roomDeathZoneCollider.size = new Vector2(width, 10f);
+    }
+
+    private void PopulateStartBoundaryWallOnly()
+    {
+        if (styleProfile == null || styleProfile.foregroundFrame == null) return;
+        ForegroundFrameSettings frame = styleProfile.foregroundFrame;
+        if (!frame.enabled || !frame.buildStartBoundaryPillar)
+        {
+            RemoveStartBoundaryWallCollider();
+            return;
+        }
+
+        int minX = terrainMap.minX == int.MaxValue ? 0 : terrainMap.minX;
+        int pillarEndX = minX - 1;
+        int pillarStartX = pillarEndX - (frame.pillarWidthCells - 1);
+        int baseY = -styleProfile.terrainSkin.baseGroundDepth;
+        int pillarTopY = baseY + frame.pillarHeightCells;
+        UpdateStartBoundaryWallCollider(pillarStartX, pillarEndX, baseY, pillarTopY);
+    }
+
+    private void RefreshParallaxBaselines()
+    {
+        ParallaxLayer[] layers = GetComponentsInChildren<ParallaxLayer>(includeInactive: true);
+        for (int i = 0; i < layers.Length; i++)
+        {
+            if (layers[i] != null) layers[i].ResetBaseline();
         }
     }
 
@@ -1344,14 +1475,33 @@ public class LevelGenerator : NetworkBehaviour
         startBoundaryWallCollider.offset = Vector2.zero;
         startBoundaryWallCollider.size = size;
 
+#if !UNITY_SERVER
         if (Application.isPlaying)
         {
             ClampCameraConfinerToStartWall(Mathf.Min(minWorld.x, maxWorld.x));
         }
+#endif
     }
 
     private void ClampCameraConfinerToStartWall(float wallOuterLeftWorldX)
     {
+#if UNITY_SERVER
+        return;
+#else
+        // Multi-room safety: only update the local client's Cinemachine confiner for this client's own room.
+        int myRoomId = GetRoomId();
+        if (myRoomId != RoomEntity.UnassignedRoomId &&
+            NetworkManager.Singleton != null &&
+            NetworkManager.Singleton.LocalClient != null &&
+            NetworkManager.Singleton.LocalClient.PlayerObject != null)
+        {
+            var localRoomEntity = NetworkManager.Singleton.LocalClient.PlayerObject.GetComponent<RoomEntity>();
+            if (localRoomEntity != null && localRoomEntity.EffectiveRoomId != myRoomId)
+            {
+                return;
+            }
+        }
+
         CinemachineCamera vcam = GameController.Instance != null ? GameController.Instance.model.virtualCamera : null;
         if (vcam == null) return;
 
@@ -1359,17 +1509,41 @@ public class LevelGenerator : NetworkBehaviour
         if (confiner == null || !(confiner.BoundingShape2D is PolygonCollider2D poly)) return;
 
         Transform polyTransform = poly.transform;
+        Vector2 cellSize = GetCellSize();
+        float roomMaxWorldX = wallOuterLeftWorldX + Mathf.Max(80f, (levelLength + 40) * cellSize.x);
+        float minWorldX = wallOuterLeftWorldX;
         bool changed = false;
+
         for (int p = 0; p < poly.pathCount; p++)
         {
             Vector2[] path = poly.GetPath(p);
+            if (path == null || path.Length == 0) continue;
+
+            float polyMinX = float.PositiveInfinity;
+            float polyMaxX = float.NegativeInfinity;
+            for (int i = 0; i < path.Length; i++)
+            {
+                float wx = polyTransform.TransformPoint(path[i]).x;
+                if (wx < polyMinX) polyMinX = wx;
+                if (wx > polyMaxX) polyMaxX = wx;
+            }
+
+            // If this room sits at a spatial grid offset far from the default confiner polygon, shift X bounds into this room.
+            float shiftX = (polyMaxX < minWorldX || polyMinX > roomMaxWorldX)
+                ? (minWorldX - polyMinX)
+                : 0f;
+
             bool pathChanged = false;
             for (int i = 0; i < path.Length; i++)
             {
                 Vector3 worldPt = polyTransform.TransformPoint(path[i]);
-                if (worldPt.x < wallOuterLeftWorldX)
+                float newX = worldPt.x + shiftX;
+                if (newX < minWorldX) newX = minWorldX;
+                if (shiftX != 0f && worldPt.x >= polyMaxX - 0.01f && newX < roomMaxWorldX) newX = roomMaxWorldX;
+
+                if (!Mathf.Approximately(newX, worldPt.x))
                 {
-                    worldPt.x = wallOuterLeftWorldX;
+                    worldPt.x = newX;
                     Vector3 localPt = polyTransform.InverseTransformPoint(worldPt);
                     path[i] = new Vector2(localPt.x, localPt.y);
                     pathChanged = true;
@@ -1387,6 +1561,7 @@ public class LevelGenerator : NetworkBehaviour
             Physics2D.SyncTransforms();
             confiner.InvalidateBoundingShapeCache();
         }
+#endif
     }
 
     private void RemoveStartBoundaryWallCollider()
@@ -1667,41 +1842,86 @@ public class LevelGenerator : NetworkBehaviour
         if (IsSpawned && !IsServer) return;
 
         Transform parent = isServerLive ? null : GetOrCreateEnemiesContainer();
+        int roomId = GetRoomId();
+        Vector3 roomOrigin = GetRoomOrigin();
 
         for (int i = 0; i < plans.Count; i++)
         {
             EnemyPlacementPlan p = plans[i];
-            GameObject go = Instantiate(prefab, p.spawnWorld, Quaternion.identity, parent);
-            go.name = p.isPatrolling ? $"Enemy_Patrol_{i}" : $"Enemy_Static_{i}";
+            Vector2 patrolStartLocal = p.patrolStart - (Vector2)roomOrigin;
+            Vector2 patrolEndLocal = p.patrolEnd - (Vector2)roomOrigin;
 
-            var enemy = go.GetComponent<EnemyController>();
-            if (enemy != null)
+            GameObject go;
+            EnemyController enemy;
+            if (isServerLive && MultiRoomManager.Instance != null && roomId != RoomEntity.UnassignedRoomId)
             {
-                enemy.ConfigureServerSide(p.isPatrolling, p.patrolStart, p.patrolEnd, p.speed);
-                spawnedEnemies.Add(enemy);
-            }
-
-            if (isServerLive)
-            {
-                if (gameObject.scene.IsValid() && go.scene != gameObject.scene)
+                var prefabNetObj = prefab.GetComponent<NetworkObject>();
+                if (prefabNetObj == null)
                 {
-                    UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(go, gameObject.scene);
+                    Debug.LogError($"[LevelGenerator] Enemy prefab '{prefab.name}' is missing NetworkObject!");
+                    continue;
                 }
+
+                // Pre-instantiate via SpawnInRoom helper so RoomEntity & visibility are configured before Spawn().
+                go = Instantiate(prefab, p.spawnWorld, Quaternion.identity);
+                go.name = p.isPatrolling ? $"Enemy_Patrol_R{roomId}_{i}" : $"Enemy_Static_R{roomId}_{i}";
+
+                enemy = go.GetComponent<EnemyController>();
                 if (enemy != null)
                 {
+                    enemy.ConfigureServerSide(p.isPatrolling, patrolStartLocal, patrolEndLocal, p.speed, coordinatesAreRoomLocal: true);
                     enemy.onDefeatedServerCallback = () =>
                     {
                         if (IsServer) totalEnemiesDefeated.Value++;
                     };
+                    spawnedEnemies.Add(enemy);
                 }
-                if (NetworkManager.Singleton.NetworkConfig != null &&
-                    NetworkManager.Singleton.NetworkConfig.Prefabs != null &&
-                    !NetworkManager.Singleton.NetworkConfig.Prefabs.Contains(prefab))
+
+                var enemyRoomEntity = go.GetComponent<RoomEntity>();
+                if (enemyRoomEntity != null) enemyRoomEntity.PreAssignRoom(roomId);
+
+                var spawnedNetObj = go.GetComponent<NetworkObject>();
+                if (spawnedNetObj != null)
                 {
-                    Debug.LogError($"[LevelGenerator] Enemy prefab '{prefab.name}' is NOT registered in NetworkManager.NetworkConfig.Prefabs! Clients will not see spawned enemies.");
+                    spawnedNetObj.Spawn(destroyWithScene: false);
+                    if (enemyRoomEntity != null) enemyRoomEntity.SetRoom(roomId);
+                    MultiRoomManager.Instance.RegisterRoomObject(roomId, spawnedNetObj);
                 }
-                var netObj = go.GetComponent<NetworkObject>();
-                if (netObj != null) netObj.Spawn();
+            }
+            else
+            {
+                go = Instantiate(prefab, p.spawnWorld, Quaternion.identity, parent);
+                go.name = p.isPatrolling ? $"Enemy_Patrol_{i}" : $"Enemy_Static_{i}";
+
+                enemy = go.GetComponent<EnemyController>();
+                if (enemy != null)
+                {
+                    enemy.ConfigureServerSide(p.isPatrolling, patrolStartLocal, patrolEndLocal, p.speed, coordinatesAreRoomLocal: true);
+                    spawnedEnemies.Add(enemy);
+                }
+
+                if (isServerLive)
+                {
+                    if (gameObject.scene.IsValid() && go.scene != gameObject.scene)
+                    {
+                        UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(go, gameObject.scene);
+                    }
+                    if (enemy != null)
+                    {
+                        enemy.onDefeatedServerCallback = () =>
+                        {
+                            if (IsServer) totalEnemiesDefeated.Value++;
+                        };
+                    }
+                    if (NetworkManager.Singleton.NetworkConfig != null &&
+                        NetworkManager.Singleton.NetworkConfig.Prefabs != null &&
+                        !NetworkManager.Singleton.NetworkConfig.Prefabs.Contains(prefab))
+                    {
+                        Debug.LogError($"[LevelGenerator] Enemy prefab '{prefab.name}' is NOT registered in NetworkManager.NetworkConfig.Prefabs! Clients will not see spawned enemies.");
+                    }
+                    var netObj = go.GetComponent<NetworkObject>();
+                    if (netObj != null) netObj.Spawn();
+                }
             }
 
             totalEnemiesPlaced++;
@@ -2043,9 +2263,20 @@ public class LevelGenerator : NetworkBehaviour
                 bottomOffset = (sr.sprite.bounds.extents.y - sr.sprite.bounds.center.y) * Mathf.Abs(endGoalPrefab.localScale.y);
             }
             Vector3 goalWorld = surfaceTopCenter + new Vector3(0f, bottomOffset, 0f);
-            endGoal = Instantiate(endGoalPrefab, goalWorld, Quaternion.identity);
-            var netObj = endGoal.GetComponent<NetworkObject>();
-            if (netObj != null) netObj.Spawn();
+
+            int roomId = GetRoomId();
+            NetworkObject prefabNetObj = endGoalPrefab.GetComponent<NetworkObject>();
+            if (MultiRoomManager.Instance != null && roomId != RoomEntity.UnassignedRoomId && prefabNetObj != null)
+            {
+                NetworkObject spawned = MultiRoomManager.SpawnInRoom(prefabNetObj, roomId, goalWorld, Quaternion.identity);
+                endGoal = spawned != null ? spawned.transform : null;
+            }
+            else
+            {
+                endGoal = Instantiate(endGoalPrefab, goalWorld, Quaternion.identity);
+                var netObj = endGoal.GetComponent<NetworkObject>();
+                if (netObj != null) netObj.Spawn();
+            }
         }
     }
 
@@ -2076,16 +2307,18 @@ public class LevelGenerator : NetworkBehaviour
         staticEnemyCount = 0;
         patrollingEnemyCount = 0;
 
+        bool canServerDespawn = IsNetworkServerListening() && !NetworkManager.Singleton.ShutdownInProgress;
+
         // Despawn & clear networked enemies cleanly
         for (int i = spawnedEnemies.Count - 1; i >= 0; i--)
         {
             EnemyController enemy = spawnedEnemies[i];
             if (enemy == null) continue;
-            if (IsNetworkServerListening())
+            if (canServerDespawn)
             {
                 var netObj = enemy.GetComponent<NetworkObject>();
-                if (netObj != null && netObj.IsSpawned) netObj.Despawn();
-                Destroy(enemy.gameObject);
+                if (netObj != null && netObj.IsSpawned) netObj.Despawn(destroy: true);
+                else Destroy(enemy.gameObject);
             }
             else if (!Application.isPlaying)
             {
@@ -2098,7 +2331,7 @@ public class LevelGenerator : NetworkBehaviour
         }
         spawnedEnemies.Clear();
 
-        if (IsNetworkServerListening())
+        if (canServerDespawn && IsSpawned)
         {
             collectedTokenIndices.Clear();
             totalEnemiesDefeated.Value = 0;
@@ -2125,16 +2358,21 @@ public class LevelGenerator : NetworkBehaviour
 
         if (endGoal != null)
         {
-            if (IsNetworkServerListening())
+            if (canServerDespawn)
             {
                 NetworkObject netObj = endGoal.GetComponent<NetworkObject>();
                 if (netObj != null && netObj.IsSpawned)
-                    netObj.Despawn();
-                Destroy(endGoal.gameObject);
+                    netObj.Despawn(destroy: true);
+                else
+                    Destroy(endGoal.gameObject);
             }
             else if (!Application.isPlaying)
             {
                 DestroyImmediate(endGoal.gameObject);
+            }
+            else
+            {
+                Destroy(endGoal.gameObject);
             }
             endGoal = null;
         }

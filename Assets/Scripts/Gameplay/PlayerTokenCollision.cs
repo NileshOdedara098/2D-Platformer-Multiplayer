@@ -18,10 +18,12 @@ namespace Platformer.Gameplay
 
         public override void Execute()
         {
+#if !UNITY_SERVER
             if (token != null && token.tokenCollectAudio != null)
             {
                 AudioSource.PlayClipAtPoint(token.tokenCollectAudio, token.transform.position);
             }
+#endif
         }
     }
 }

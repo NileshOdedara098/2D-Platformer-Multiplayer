@@ -61,6 +61,7 @@ namespace Platformer.Mechanics
                 }
             }
 
+#if !UNITY_SERVER
             if (move.x > 0.01f)
                 spriteRenderer.flipX = false;
             else if (move.x < -0.01f)
@@ -68,6 +69,7 @@ namespace Platformer.Mechanics
 
             animator.SetBool("grounded", IsGrounded);
             animator.SetFloat("velocityX", Mathf.Abs(velocity.x) / maxSpeed);
+#endif
 
             targetVelocity = move * maxSpeed;
         }

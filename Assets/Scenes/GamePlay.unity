@@ -1166,6 +1166,7 @@ GameObject:
   - component: {fileID: 2011732681}
   - component: {fileID: 2011732682}
   - component: {fileID: 2011732680}
+  - component: {fileID: 2011732683}
   m_Layer: 0
   m_Name: LevelManager
   m_TagString: Untagged
@@ -1218,6 +1219,8 @@ MonoBehaviour:
   endGoalPrefab: {fileID: 329432951956061888, guid: 6caa5dadef8dd1e4db3b00b12c7daa86, type: 3}
   groundTiles: []
   levelLength: 0
+  deathPlaneLocalY: -10
+  roomDeathZoneCollider: {fileID: 0}
   difficultyCurve:
     serializedVersion: 2
     m_Curve:
@@ -1297,6 +1300,19 @@ MonoBehaviour:
   SyncOwnerTransformWhenParented: 1
   AllowOwnerToParent: 0
   NetworkObjectBridge: {fileID: 0}
+--- !u!114 &2011732683
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2011732679}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b99275305ede2204bb637d7cbbf64d7d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Platformer.Networking.RoomEntity
+  ShowTopMostFoldoutHeaderGroup: 1
 --- !u!1660057539 &9223372036854775807
 SceneRoots:
   m_ObjectHideFlags: 0

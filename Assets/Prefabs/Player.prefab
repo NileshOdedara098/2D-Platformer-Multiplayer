@@ -20,6 +20,7 @@ GameObject:
   - component: {fileID: 3220348087735761291}
   - component: {fileID: 458229748830039085}
   - component: {fileID: 1901973961116587146}
+  - component: {fileID: 182560353365383149}
   m_Layer: 6
   m_Name: Player
   m_TagString: Player
@@ -105,6 +106,7 @@ MonoBehaviour:
   health: {fileID: 6082575806313374961}
   controlEnabled: 1
   animator: {fileID: 95391780594314510}
+  deathPlaneLocalY: -10
   netControlEnabled:
     UpdateTraits:
       MinSecondsBetweenUpdates: 0
@@ -478,3 +480,16 @@ MonoBehaviour:
       Synchronize: 1
       ParameterType: 9
   AnimatorParametersExpanded: 0
+--- !u!114 &182560353365383149
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 1208144871472054}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: b99275305ede2204bb637d7cbbf64d7d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Platformer.Networking.RoomEntity
+  ShowTopMostFoldoutHeaderGroup: 1

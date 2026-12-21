@@ -1,6 +1,8 @@
 using Platformer.Mechanics;
 using Platformer.UI;
+using Unity.Netcode;
 using UnityEngine;
+using UnityEngine.InputSystem;
 
 namespace Platformer.UI
 {
@@ -46,27 +48,40 @@ namespace Platformer.UI
 
         void _ToggleMainMenu(bool show)
         {
+#if UNITY_SERVER
+            return;
+#else
+            bool inNetworkSession = NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
             if (show)
             {
-                Time.timeScale = 0;
-                mainMenu.gameObject.SetActive(true);
-                foreach (var i in gamePlayCanvasii) i.gameObject.SetActive(false);
+                if (!inNetworkSession) Time.timeScale = 0;
+                if (mainMenu != null) mainMenu.gameObject.SetActive(true);
+                if (gamePlayCanvasii != null)
+                {
+                    foreach (var i in gamePlayCanvasii) if (i != null) i.gameObject.SetActive(false);
+                }
             }
             else
             {
-                Time.timeScale = 1;
-                mainMenu.gameObject.SetActive(false);
-                foreach (var i in gamePlayCanvasii) i.gameObject.SetActive(true);
+                if (!inNetworkSession) Time.timeScale = 1;
+                if (mainMenu != null) mainMenu.gameObject.SetActive(false);
+                if (gamePlayCanvasii != null)
+                {
+                    foreach (var i in gamePlayCanvasii) if (i != null) i.gameObject.SetActive(true);
+                }
             }
             this.showMainCanvas = show;
+#endif
         }
 
         void Update()
         {
-            if (Input.GetButtonDown("Menu"))
+#if !UNITY_SERVER
+            if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame)
             {
                 ToggleMainMenu(show: !showMainCanvas);
             }
+#endif
         }
 
     }

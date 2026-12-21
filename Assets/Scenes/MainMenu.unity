@@ -395,6 +395,7 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 534c7c10e88f8734b84b046124313c32, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
+  useDedicatedServerMultiRoom: 1
   m_PlayerPrefab: {fileID: 1208144871472054, guid: 7d60c822c3f1b408ea7a00ecdb5e047a, type: 3}
   m_DebugPrefab: {fileID: -5968879231200732552, guid: 04d99fb900a147142919a9be33b57960, type: 3}
   m_PlayerControlsPrefab: {fileID: 1872661607860561851, guid: f7d964e3aa8ec594fa65cbfe0052bc02, type: 3}
@@ -475,6 +476,9 @@ GameObject:
   - component: {fileID: 246498674}
   - component: {fileID: 246498673}
   - component: {fileID: 246498672}
+  - component: {fileID: 246498677}
+  - component: {fileID: 246498676}
+  - component: {fileID: 246498675}
   m_Layer: 0
   m_Name: NetworkManager
   m_TagString: Untagged
@@ -495,7 +499,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: 
   m_ProtocolType: 1
-  m_UseWebSockets: 0
+  m_UseWebSockets: 1
   m_UseEncryption: 0
   m_MaxPacketQueueSize: 128
   m_MaxPayloadSize: 6144
@@ -504,10 +508,10 @@ MonoBehaviour:
   m_MaxConnectAttempts: 60
   m_DisconnectTimeoutMS: 120000
   ConnectionData:
-    Address: 127.0.0.1
-    Port: 7777
+    Address: 
+    Port: 443
     WebSocketPath: /
-    ServerListenAddress: 127.0.0.1
+    ServerListenAddress: 0.0.0.0
     ClientBindPort: 0
   DebugSimulator:
     PacketDelayMS: 0
@@ -552,7 +556,6 @@ MonoBehaviour:
     NetworkTopology: 0
     UseCMBService: 0
     AutoSpawnPlayerPrefabClientSide: 0
-    NetworkMessageMetrics: 1
     NetworkProfilingMetrics: 1
     OldPrefabList: []
   RunInBackground: 1
@@ -572,6 +575,59 @@ Transform:
   m_Children: []
   m_Father: {fileID: 0}
   m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &246498675
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 246498671}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 341290955b9e42f45976bfda67d3949a, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Platformer.Networking.RoomClientConnector
+  configLoader: {fileID: 246498677}
+  statusText: {fileID: 485194434}
+  roomCodeInput: {fileID: 0}
+  quickMatchButton: {fileID: 0}
+  joinPrivateButton: {fileID: 0}
+  createPrivateButton: {fileID: 0}
+--- !u!114 &246498676
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 246498671}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 03d9987f0e841b9489f8d7bdff0c6361, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Platformer.Networking.MultiRoomManager
+  maxRooms: 10
+  maxPlayersPerRoom: 4
+  roomSpacingX: 1000
+  serverTargetFrameRate: 30
+  levelPrefab: {fileID: 1030723423291425472, guid: 795fbdf827c000145aecd15c65ca40f9, type: 3}
+  playerPrefab: {fileID: 1208144871472054, guid: 7d60c822c3f1b408ea7a00ecdb5e047a, type: 3}
+  autoStartServerInServerBuild: 1
+  configLoader: {fileID: 246498677}
+  fallbackSpawnLocalOffset: {x: 1.2, y: 1.5, z: 0}
+--- !u!114 &246498677
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 246498671}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 44c4604d662560b45afa43b7d4b3b9cd, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::Platformer.Networking.NetworkConfigLoader
+  defaultConfig: {fileID: 11400000, guid: 7bb8bf2f1a7fca844b7ce1e9727d9a6e, type: 2}
+  targetTransport: {fileID: 246498672}
 --- !u!1001 &318776226
 PrefabInstance:
   m_ObjectHideFlags: 0

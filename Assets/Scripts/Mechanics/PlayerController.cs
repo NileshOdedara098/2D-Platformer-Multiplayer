@@ -2,6 +2,7 @@
 using Platformer.Gameplay;
 using Platformer.Model;
 using Platformer.Movement;
+using Platformer.Networking;
 using System.Collections;
 using Unity.Netcode;
 using UnityEngine;
@@ -50,9 +51,12 @@ namespace Platformer.Mechanics
         public Health health;
         public bool controlEnabled = true;
         public Animator animator;
+        [Tooltip("Room-local Y threshold below which this player triggers death/respawn.")]
+        public float deathPlaneLocalY = -10f;
 
         SpriteRenderer spriteRenderer;
         OwnerNetworkAnimator ownerNetworkAnimator;
+        RoomEntity roomEntity;
         readonly PlatformerModel model = Simulation.GetModel<PlatformerModel>();
 
         public Bounds Bounds => collider2d != null ? collider2d.bounds : new Bounds(transform.position, Vector3.zero);
@@ -92,14 +96,18 @@ namespace Platformer.Mechanics
         {
             body = GetComponent<Rigidbody2D>();
             health = GetComponent<Health>();
-            audioSource = GetComponent<AudioSource>();
             collider2d = GetComponent<Collider2D>();
+            roomEntity = GetComponent<RoomEntity>();
+#if !UNITY_SERVER
+            audioSource = GetComponent<AudioSource>();
             spriteRenderer = GetComponent<SpriteRenderer>();
             animator = GetComponent<Animator>();
             ownerNetworkAnimator = GetComponent<OwnerNetworkAnimator>();
+#endif
 
             ResolveActiveConfig();
 
+#if !UNITY_SERVER
             if (playerInput == null)
                 playerInput = gameObject.AddComponent<PlayerInput>();
 
@@ -110,6 +118,7 @@ namespace Platformer.Mechanics
             jumpAction = inputWrapper.Player.Jump;
 
             inputWrapper.Player.Enable();
+#endif
 
             Vector2 initialPos = body != null ? body.position : (Vector2)transform.position;
             movementState = MovementState.CreateDefault(initialPos, grounded: false);
@@ -149,6 +158,9 @@ namespace Platformer.Mechanics
 
         protected override void Update()
         {
+#if UNITY_SERVER
+            return;
+#else
             // Capture local player input strictly on the owning client and latch edge events
             // so taps occurring between fixed ticks are never dropped or double-processed.
             if (IsOwner && ControlEnabled && (MatchMakerManager.Instance == null || !MatchMakerManager.Instance._gameEnded))
@@ -171,6 +183,7 @@ namespace Platformer.Mechanics
 
             // Apply smoothed visual orientation & animator parameters from latest synced state.
             ApplyVisuals();
+#endif
         }
 
         protected override void FixedUpdate()
@@ -199,6 +212,43 @@ namespace Platformer.Mechanics
 
             HandleStepEvents(in stepResult);
             SyncNetworkVariables();
+
+            // Room-local fall-out-of-world guard (works at any spatial grid offset along X).
+            if (!isDead && IsBelowRoomDeathPlane(movementState.position))
+            {
+                HandleDeath();
+            }
+        }
+
+        private bool IsBelowRoomDeathPlane(Vector2 worldPos)
+        {
+            Vector3 roomOrigin = roomEntity != null ? roomEntity.GetRoomOrigin() : Vector3.zero;
+            float thresholdLocalY = deathPlaneLocalY;
+            if (MultiRoomManager.Instance != null && roomEntity != null)
+            {
+                LevelGenerator lg = MultiRoomManager.Instance.GetLevelGeneratorForRoom(roomEntity.EffectiveRoomId);
+                if (lg != null) thresholdLocalY = lg.deathPlaneLocalY;
+            }
+            return (worldPos.y - roomOrigin.y) < thresholdLocalY;
+        }
+
+        public Vector3 ResolveRespawnPosition()
+        {
+            if (roomEntity == null) roomEntity = GetComponent<RoomEntity>();
+            if (roomEntity != null && roomEntity.EffectiveRoomId != RoomEntity.UnassignedRoomId)
+            {
+                if (MultiRoomManager.Instance != null)
+                {
+                    return MultiRoomManager.Instance.GetRoomSpawnPosition(roomEntity.EffectiveRoomId);
+                }
+                return roomEntity.GetRoomOrigin() + new Vector3(1.2f, 1.5f, 0f);
+            }
+
+            if (GameController.Instance != null && GameController.Instance.model.spawnPoint != null)
+            {
+                return GameController.Instance.model.spawnPoint.transform.position;
+            }
+            return transform.position;
         }
 
         /// <summary>
@@ -293,6 +343,7 @@ namespace Platformer.Mechanics
 
         private void ApplyVisuals()
         {
+#if !UNITY_SERVER
             int dir = IsOwner ? movementState.facingDirection : direction.Value;
             if (spriteRenderer != null)
             {
@@ -314,6 +365,7 @@ namespace Platformer.Mechanics
                 animator.SetBool("grounded", isGroundedVis);
                 animator.SetFloat("velocityX", speedVis);
             }
+#endif
         }
 
         public override void Bounce(float value)
@@ -374,16 +426,20 @@ namespace Platformer.Mechanics
             direction.OnValueChanged += On_Direction_StateChanged;
             velocityX.OnValueChanged += On_velocityX_StateChanged;
             grounded.OnValueChanged += On_grounded_StateChanged;
+            if (roomEntity == null) roomEntity = GetComponent<RoomEntity>();
+            if (roomEntity != null) roomEntity.OnRoomIdChanged += OnRoomIdChanged;
 
             if (IsOwner)
             {
                 if (body != null && body.bodyType != RigidbodyType2D.Kinematic)
                     body.bodyType = RigidbodyType2D.Kinematic;
 
+#if !UNITY_SERVER
                 if (IsLocalPlayer && MatchMakerManager.Instance != null && MatchMakerManager.Instance.m_PlayerControls != null)
                 {
                     MatchMakerManager.Instance.m_PlayerControls.SetActive(true);
                 }
+#endif
 
                 if (GameController.Instance != null)
                 {
@@ -396,17 +452,21 @@ namespace Platformer.Mechanics
 
                 Respawn();
 
+#if !UNITY_SERVER
                 if (spriteRenderer != null)
                 {
                     spriteRenderer.sortingOrder = 5;
                 }
+#endif
             }
             else
             {
+#if !UNITY_SERVER
                 if (spriteRenderer != null)
                 {
                     spriteRenderer.sortingOrder = 4;
                 }
+#endif
             }
         }
 
@@ -415,28 +475,47 @@ namespace Platformer.Mechanics
             direction.OnValueChanged -= On_Direction_StateChanged;
             velocityX.OnValueChanged -= On_velocityX_StateChanged;
             grounded.OnValueChanged -= On_grounded_StateChanged;
+            if (roomEntity != null) roomEntity.OnRoomIdChanged -= OnRoomIdChanged;
+        }
+
+        private void OnRoomIdChanged(int previousRoomId, int newRoomId)
+        {
+#if !UNITY_SERVER
+            if (IsOwner && newRoomId != RoomEntity.UnassignedRoomId &&
+                GameController.Instance != null && GameController.Instance.model.virtualCamera != null)
+            {
+                GameController.Instance.model.virtualCamera.Follow = transform;
+                GameController.Instance.model.virtualCamera.LookAt = transform;
+            }
+#endif
         }
 
         public void On_Direction_StateChanged(int previous, int current)
         {
+#if !UNITY_SERVER
             if (spriteRenderer == null) return;
             if (current >= 1)
                 spriteRenderer.flipX = false;
             else if (current <= -1)
                 spriteRenderer.flipX = true;
+#endif
         }
 
         public void On_velocityX_StateChanged(float previous, float current)
         {
+#if !UNITY_SERVER
             // OwnerNetworkAnimator is the single writer for remote Animator parameters.
             if (animator != null && ownerNetworkAnimator == null)
                 animator.SetFloat("velocityX", current);
+#endif
         }
 
         public void On_grounded_StateChanged(bool previous, bool current)
         {
+#if !UNITY_SERVER
             if (animator != null && ownerNetworkAnimator == null)
                 animator.SetBool("grounded", current);
+#endif
         }
 
         private bool isDead;
@@ -456,6 +535,7 @@ namespace Platformer.Mechanics
 
         private void HandleDeathEffects()
         {
+#if !UNITY_SERVER
             if (IsOwner)
             {
                 if (animator != null)
@@ -471,6 +551,7 @@ namespace Platformer.Mechanics
                     GameController.Instance.model.virtualCamera.LookAt = null;
                 }
             }
+#endif
         }
 
         private IEnumerator RespawnAfterDelay(float delay)
@@ -487,12 +568,10 @@ namespace Platformer.Mechanics
             {
                 health.ResetHealth();
             }
-            if (GameController.Instance != null && GameController.Instance.model.spawnPoint != null)
-            {
-                Teleport(GameController.Instance.model.spawnPoint.transform.position);
-            }
+            Teleport(ResolveRespawnPosition());
             SetControlEnabled(true);
 
+#if !UNITY_SERVER
             if (IsOwner)
             {
                 if (animator != null)
@@ -505,6 +584,7 @@ namespace Platformer.Mechanics
                     GameController.Instance.model.virtualCamera.LookAt = transform;
                 }
             }
+#endif
         }
 
         private void SetControlEnabled(bool enabled)

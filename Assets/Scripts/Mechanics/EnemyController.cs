@@ -1,5 +1,6 @@
 ﻿using System.Collections;
 using Platformer.Gameplay;
+using Platformer.Networking;
 using Unity.Netcode;
 using UnityEngine;
 using static Platformer.Core.Simulation;
@@ -50,6 +51,7 @@ namespace Platformer.Mechanics
         internal AudioSource _audio;
         private SpriteRenderer spriteRenderer;
         private Animator animator;
+        private RoomEntity roomEntity;
         private bool localDead;
         private bool deathRoutineStarted;
         private Vector2 lastPos;
@@ -63,19 +65,31 @@ namespace Platformer.Mechanics
         public Bounds Bounds => _collider != null ? _collider.bounds : new Bounds(transform.position, Vector3.one * 0.5f);
         public bool IsDead => IsSpawned ? netIsDead.Value : localDead;
         public bool IsPatrolling => IsSpawned ? netIsPatrolling.Value : offlineIsPatrolling;
-        public Vector2 PatrolStart => IsSpawned ? netPatrolStart.Value : offlinePatrolStart;
-        public Vector2 PatrolEnd => IsSpawned ? netPatrolEnd.Value : offlinePatrolEnd;
+        public Vector2 PatrolStart => (IsSpawned ? netPatrolStart.Value : offlinePatrolStart) + GetRoomOrigin2D();
+        public Vector2 PatrolEnd => (IsSpawned ? netPatrolEnd.Value : offlinePatrolEnd) + GetRoomOrigin2D();
+
+        private Vector2 GetRoomOrigin2D()
+        {
+            if (roomEntity == null) roomEntity = GetComponent<RoomEntity>();
+            if (roomEntity == null || roomEntity.EffectiveRoomId == RoomEntity.UnassignedRoomId)
+                return Vector2.zero;
+            Vector3 origin = roomEntity.GetRoomOrigin();
+            return new Vector2(origin.x, origin.y);
+        }
 
         void Awake()
         {
             control = GetComponent<AnimationController>();
             _collider = GetComponent<Collider2D>();
+            roomEntity = GetComponent<RoomEntity>();
+#if !UNITY_SERVER
             _audio = GetComponent<AudioSource>();
             spriteRenderer = GetComponent<SpriteRenderer>();
             animator = GetComponent<Animator>();
+            if (spriteRenderer != null) initialColor = spriteRenderer.color;
+#endif
             lastPos = transform.position;
             initialScale = transform.localScale;
-            if (spriteRenderer != null) initialColor = spriteRenderer.color;
         }
 
         public override void OnNetworkSpawn()
@@ -127,12 +141,14 @@ namespace Platformer.Mechanics
 
         /// <summary>
         /// Configures patrol parameters before calling NetworkObject.Spawn() (server) or in EditMode previews.
+        /// Stores coordinates in room-local space when a <see cref="RoomEntity"/> is attached.
         /// </summary>
-        public void ConfigureServerSide(bool isPatrolling, Vector2 startWorld, Vector2 endWorld, float speed)
+        public void ConfigureServerSide(bool isPatrolling, Vector2 startPos, Vector2 endPos, float speed, bool coordinatesAreRoomLocal = false)
         {
+            Vector2 origin = coordinatesAreRoomLocal ? Vector2.zero : GetRoomOrigin2D();
             offlineIsPatrolling = isPatrolling;
-            offlinePatrolStart = startWorld;
-            offlinePatrolEnd = endWorld;
+            offlinePatrolStart = startPos - origin;
+            offlinePatrolEnd = endPos - origin;
             offlinePatrolSpeed = Mathf.Max(0.1f, speed);
 
             if (IsSpawned && IsServer)
@@ -147,6 +163,7 @@ namespace Platformer.Mechanics
             {
                 control.enabled = false;
             }
+            Vector2 startWorld = offlinePatrolStart + GetRoomOrigin2D();
             transform.position = new Vector3(startWorld.x, startWorld.y, transform.position.z);
             lastPos = startWorld;
             UpdateDeterministicPatrol(GetSyncedTime());
@@ -194,8 +211,16 @@ namespace Platformer.Mechanics
         }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
-        private void RequestKillServerRpc()
+        private void RequestKillServerRpc(RpcParams rpcParams = default)
         {
+            if (MultiRoomManager.Instance != null && roomEntity != null && roomEntity.EffectiveRoomId != RoomEntity.UnassignedRoomId)
+            {
+                if (!MultiRoomManager.Instance.TryGetClientRoom(rpcParams.Receive.SenderClientId, out int senderRoomId) ||
+                    senderRoomId != roomEntity.EffectiveRoomId)
+                {
+                    return;
+                }
+            }
             KillOnServer();
         }
 
@@ -222,6 +247,7 @@ namespace Platformer.Mechanics
 
             if (_collider != null) _collider.enabled = false;
             if (control != null) control.enabled = false;
+#if !UNITY_SERVER
             if (animator != null)
             {
                 animator.SetFloat(AnimVelocityX, 0f);
@@ -231,6 +257,7 @@ namespace Platformer.Mechanics
             {
                 _audio.PlayOneShot(ouch);
             }
+#endif
 
             StartCoroutine(DeathAnimateAndDespawn());
         }
@@ -238,6 +265,9 @@ namespace Platformer.Mechanics
         private IEnumerator DeathAnimateAndDespawn()
         {
             float duration = Mathf.Max(0.1f, deathDespawnDelay);
+#if UNITY_SERVER
+            yield return new WaitForSeconds(duration);
+#else
             float elapsed = 0f;
 
             while (elapsed < duration)
@@ -258,6 +288,7 @@ namespace Platformer.Mechanics
                 }
                 yield return null;
             }
+#endif
 
             if (IsSpawned)
             {
@@ -290,33 +321,40 @@ namespace Platformer.Mechanics
         private void UpdateDeterministicPatrol(double time)
         {
             bool patrolling = IsSpawned ? netIsPatrolling.Value : offlineIsPatrolling;
-            Vector2 start = IsSpawned ? netPatrolStart.Value : offlinePatrolStart;
-            Vector2 end = IsSpawned ? netPatrolEnd.Value : offlinePatrolEnd;
+            Vector2 origin = GetRoomOrigin2D();
+            Vector2 startLocal = IsSpawned ? netPatrolStart.Value : offlinePatrolStart;
+            Vector2 endLocal = IsSpawned ? netPatrolEnd.Value : offlinePatrolEnd;
+            Vector2 start = startLocal + origin;
+            Vector2 end = endLocal + origin;
             float speed = IsSpawned ? netPatrolSpeed.Value : offlinePatrolSpeed;
 
             if (!patrolling)
             {
-                if (IsSpawned && (start.sqrMagnitude > 0.0001f || end.sqrMagnitude > 0.0001f))
+                if (IsSpawned && (startLocal.sqrMagnitude > 0.0001f || endLocal.sqrMagnitude > 0.0001f))
                 {
                     transform.position = new Vector3(start.x, start.y, transform.position.z);
                     lastPos = start;
                 }
+#if !UNITY_SERVER
                 if (animator != null)
                 {
                     animator.SetBool(AnimGrounded, true);
                     animator.SetFloat(AnimVelocityX, 0f);
                 }
+#endif
                 return;
             }
 
             float dist = Vector2.Distance(start, end);
             if (dist < 0.05f || speed <= 0.01f)
             {
+#if !UNITY_SERVER
                 if (animator != null)
                 {
                     animator.SetBool(AnimGrounded, true);
                     animator.SetFloat(AnimVelocityX, 0f);
                 }
+#endif
                 return;
             }
 
@@ -333,6 +371,7 @@ namespace Platformer.Mechanics
             transform.position = new Vector3(targetPos.x, targetPos.y, transform.position.z);
             lastPos = targetPos;
 
+#if !UNITY_SERVER
             if (spriteRenderer != null)
             {
                 float dirX = movingForward ? (end.x - start.x) : (start.x - end.x);
@@ -345,6 +384,7 @@ namespace Platformer.Mechanics
                 animator.SetBool(AnimGrounded, true);
                 animator.SetFloat(AnimVelocityX, Mathf.Clamp01(speed / 1.6f));
             }
+#endif
         }
 
         private double GetSyncedTime()
@@ -354,6 +394,7 @@ namespace Platformer.Mechanics
             return Time.time;
         }
 
+#if !UNITY_SERVER
         void OnDrawGizmosSelected()
         {
             if (!IsPatrolling) return;
@@ -364,5 +405,6 @@ namespace Platformer.Mechanics
             Gizmos.DrawWireSphere(new Vector3(a.x, a.y, 0f), 0.12f);
             Gizmos.DrawWireSphere(new Vector3(b.x, b.y, 0f), 0.12f);
         }
+#endif
     }
 }

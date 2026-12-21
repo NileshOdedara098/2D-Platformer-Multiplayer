@@ -35,6 +35,7 @@ public class ColorBasedOnOwnerId : NetworkBehaviour
 
     void SetColorBasedOnOwner()
     {
+#if !UNITY_SERVER
         if (cachedRenderer == null)
             cachedRenderer = GetComponent<SpriteRenderer>();
         if (cachedRenderer == null)
@@ -43,6 +44,7 @@ public class ColorBasedOnOwnerId : NetworkBehaviour
         // Assign SpriteRenderer.color directly (avoids leaking material instances and
         // avoids double-multiplying SpriteRenderer.color * material.color).
         cachedRenderer.color = GetColorForOwner(OwnerClientId);
+#endif
     }
 
     public static Color GetColorForOwner(ulong ownerClientId)

@@ -16,19 +16,23 @@ namespace Platformer.Gameplay
             var player = model.player;
             if (player == null || !player.IsOwner) return;
             player.collider2d.enabled = true;
+#if !UNITY_SERVER
             if (player.audioSource && player.respawnAudio)
                 player.audioSource.PlayOneShot(player.respawnAudio);
+#endif
             if (player.health != null)
                 player.health.Increment();
-            if (model.spawnPoint != null)
-                player.Teleport(model.spawnPoint.transform.position);
+            player.Teleport(player.ResolveRespawnPosition());
             player.jumpState = PlayerController.JumpState.Grounded;
-            player.animator.SetBool("dead", false);
+#if !UNITY_SERVER
+            if (player.animator != null)
+                player.animator.SetBool("dead", false);
             if (model.virtualCamera != null)
             {
                 model.virtualCamera.Follow = player.transform;
                 model.virtualCamera.LookAt = player.transform;
             }
+#endif
             Simulation.Schedule<EnablePlayerInput>(2f);
         }
     }

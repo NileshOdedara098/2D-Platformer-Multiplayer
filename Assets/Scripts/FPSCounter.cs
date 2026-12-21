@@ -25,6 +25,10 @@ public class FPSCounter : MonoBehaviour
 
 	void Awake()
 	{
+#if UNITY_SERVER
+		enabled = false;
+		return;
+#else
 		// Cache strings and create array
 		{
 			for (int i = 0; i < _cacheNumbersAmount; i++) {
@@ -33,10 +37,14 @@ public class FPSCounter : MonoBehaviour
 
 			_frameRateSamples = new int[_averageFromAmount];
 		}
+#endif
 	}
 
 	void Update()
 	{
+#if UNITY_SERVER
+		return;
+#else
 		// Sample
 		{
 			var currentFrame = (int)Math.Round(1f / DeltaType switch
@@ -70,5 +78,6 @@ public class FPSCounter : MonoBehaviour
 				_ => "?"
 			};
 		}
+#endif
 	}
 }
