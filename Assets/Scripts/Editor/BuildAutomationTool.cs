@@ -23,7 +23,8 @@ public static class BuildAutomationTool
     public enum BuildTargetKind
     {
         WebGL,
-        LinuxServer
+        LinuxServer,
+        WindowsServer
     }
 
     [Serializable]
@@ -83,6 +84,8 @@ public static class BuildAutomationTool
     public const string LinuxServerProfilePath = "Assets/Settings/Build Profiles/LinuxDedicatedServer.asset";
     public const string DefaultWebGLOutputDir = "WebGLBuild";
     public const string DefaultLinuxServerOutputPath = "Builds/LinuxServer/GameServer.x86_64";
+    public const string DefaultWindowsServerOutputPath = "Builds/WindowsServer/GameServer.exe";
+    public const string WindowsTunnelLauncherPath = "ServerDeploy/Start-Playtest-Tunnel.bat";
     public const string ServerConfigAssetPath = "Assets/StreamingAssets/server-config.json";
     public const string VerificationReportDir = "Logs";
     public const long WebGLRecommendedMaxBytes = 150L * 1024L * 1024L;
@@ -115,6 +118,26 @@ public static class BuildAutomationTool
         ShowInteractiveResultDialog("Linux Dedicated Server Build", result);
     }
 
+    [MenuItem("Build/Build Windows Dedicated Server (Local Test)", priority = 25)]
+    public static void BuildWindowsServerMenu()
+    {
+        BuildExecutionResult result = BuildWindowsServer(DefaultWindowsServerOutputPath, development: false, cleanOutput: true, revealInFinder: true);
+        ShowInteractiveResultDialog("Windows Dedicated Server Build", result);
+    }
+
+    [MenuItem("Build/Launch Local Server + Cloudflare Tunnel", priority = 40)]
+    public static void LaunchWindowsTunnelMenu()
+    {
+        if (!LaunchWindowsTunnelLauncher(out string error))
+        {
+            Debug.LogError(error);
+            if (!Application.isBatchMode)
+            {
+                EditorUtility.DisplayDialog("Launch Tunnel Failed", error, "OK");
+            }
+        }
+    }
+
     [MenuItem("Build/Build All (WebGL + Linux Server)", priority = 30)]
     public static void BuildAllMenu()
     {
@@ -132,14 +155,17 @@ public static class BuildAutomationTool
     public static void VerifyBuildSetupMenu()
     {
         VerificationReport webgl = RunPreBuildChecks(BuildTargetKind.WebGL);
-        VerificationReport server = RunPreBuildChecks(BuildTargetKind.LinuxServer);
+        VerificationReport linuxServer = RunPreBuildChecks(BuildTargetKind.LinuxServer);
+        VerificationReport winServer = RunPreBuildChecks(BuildTargetKind.WindowsServer);
         LogReport(webgl);
-        LogReport(server);
+        LogReport(linuxServer);
+        LogReport(winServer);
 
         if (!Application.isBatchMode)
         {
-            string title = (webgl.passed && server.passed) ? "Pre-Build Checks Passed" : "Pre-Build Checks Failed";
-            EditorUtility.DisplayDialog(title, $"{webgl.FormatSummary()}\n{server.FormatSummary()}", "OK");
+            bool allOk = webgl.passed && linuxServer.passed && winServer.passed;
+            string title = allOk ? "Pre-Build Checks Passed" : "Pre-Build Checks Failed";
+            EditorUtility.DisplayDialog(title, $"{webgl.FormatSummary()}\n{linuxServer.FormatSummary()}\n{winServer.FormatSummary()}", "OK");
         }
     }
 
@@ -147,14 +173,17 @@ public static class BuildAutomationTool
     public static void VerifyExistingArtifactsMenu()
     {
         VerificationReport webgl = VerifyWebGLArtifacts(DefaultWebGLOutputDir);
-        VerificationReport server = VerifyLinuxServerArtifacts(DefaultLinuxServerOutputPath);
+        VerificationReport linuxServer = VerifyLinuxServerArtifacts(DefaultLinuxServerOutputPath);
+        VerificationReport winServer = VerifyWindowsServerArtifacts(DefaultWindowsServerOutputPath);
         LogReport(webgl);
-        LogReport(server);
+        LogReport(linuxServer);
+        LogReport(winServer);
 
         if (!Application.isBatchMode)
         {
-            string title = (webgl.passed && server.passed) ? "Artifact Verification Passed" : "Artifact Verification Issues";
-            EditorUtility.DisplayDialog(title, $"{webgl.FormatSummary()}\n{server.FormatSummary()}", "OK");
+            bool allOk = webgl.passed && linuxServer.passed && winServer.passed;
+            string title = allOk ? "Artifact Verification Passed" : "Artifact Verification Issues";
+            EditorUtility.DisplayDialog(title, $"{webgl.FormatSummary()}\n{linuxServer.FormatSummary()}\n{winServer.FormatSummary()}", "OK");
         }
     }
 
@@ -179,6 +208,18 @@ public static class BuildAutomationTool
         }
         bool development = HasCliFlag("-development");
         BuildExecutionResult result = BuildLinuxServer(outputPath, development, cleanOutput: true, revealInFinder: false);
+        ExitForBatchMode(result.succeeded);
+    }
+
+    public static void BuildWindowsServerFromCI()
+    {
+        string outputPath = GetCliArgValue("-outputPath") ?? GetCliArgValue("-customBuildPath") ?? DefaultWindowsServerOutputPath;
+        if (!outputPath.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+        {
+            outputPath = Path.Combine(outputPath, "GameServer.exe");
+        }
+        bool development = HasCliFlag("-development");
+        BuildExecutionResult result = BuildWindowsServer(outputPath, development, cleanOutput: true, revealInFinder: false);
         ExitForBatchMode(result.succeeded);
     }
 
@@ -362,6 +403,129 @@ public static class BuildAutomationTool
         return result;
     }
 
+    public static BuildExecutionResult BuildWindowsServer(string executablePath, bool development, bool cleanOutput, bool revealInFinder)
+    {
+        string resolvedExe = ResolveProjectPath(string.IsNullOrWhiteSpace(executablePath) ? DefaultWindowsServerOutputPath : executablePath);
+        string outputDir = Path.GetDirectoryName(resolvedExe);
+        var result = new BuildExecutionResult
+        {
+            target = BuildTargetKind.WindowsServer.ToString(),
+            outputPath = resolvedExe
+        };
+
+        result.preBuildReport = RunPreBuildChecks(BuildTargetKind.WindowsServer);
+        LogReport(result.preBuildReport);
+        if (!result.preBuildReport.passed)
+        {
+            result.succeeded = false;
+            result.summary = $"Windows Server pre-build verification FAILED.\n{result.preBuildReport.FormatSummary()}";
+            WriteReportToDisk(result.preBuildReport, "build-verification-windowsserver");
+            return result;
+        }
+
+        if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Standalone, BuildTarget.StandaloneWindows64))
+        {
+            result.succeeded = false;
+            result.summary = "Windows Dedicated Server build support is not installed in this Unity Editor. Install 'Windows Dedicated Server Build Support' via Unity Hub > Installs > Add modules.";
+            Debug.LogError(result.summary);
+            return result;
+        }
+
+        if (cleanOutput && !string.IsNullOrEmpty(outputDir))
+        {
+            SafeCleanDirectory(outputDir);
+        }
+        if (!string.IsNullOrEmpty(outputDir))
+        {
+            Directory.CreateDirectory(outputDir);
+        }
+
+        BuildOptions options = development ? BuildOptions.Development : BuildOptions.None;
+        var playerOptions = new BuildPlayerOptions
+        {
+            scenes = ExpectedScenes,
+            locationPathName = resolvedExe,
+            target = BuildTarget.StandaloneWindows64,
+            subtarget = (int)StandaloneBuildSubtarget.Server,
+            options = options
+        };
+
+        Stopwatch stopwatch = Stopwatch.StartNew();
+        BuildReport buildReport = BuildPipeline.BuildPlayer(playerOptions);
+        stopwatch.Stop();
+        result.durationSeconds = stopwatch.Elapsed.TotalSeconds;
+
+        if (buildReport.summary.result != BuildResult.Succeeded)
+        {
+            result.succeeded = false;
+            result.summary = $"Windows Server build FAILED ({buildReport.summary.result}) after {result.durationSeconds:F1}s with {buildReport.summary.totalErrors} error(s).";
+            Debug.LogError(result.summary);
+            return result;
+        }
+
+        result.postBuildReport = VerifyWindowsServerArtifacts(resolvedExe);
+        result.totalBytes = result.postBuildReport.totalBytes;
+        result.succeeded = result.postBuildReport.passed;
+        LogReport(result.postBuildReport);
+        WriteReportToDisk(result.postBuildReport, "build-verification-windowsserver");
+
+        result.summary =
+            $"Windows Server build {(result.succeeded ? "SUCCEEDED" : "FAILED VERIFICATION")} in {result.durationSeconds:F1}s.\n" +
+            $"Output: {resolvedExe}\n" +
+            $"Size: {FormatBytes(result.totalBytes)} ({result.postBuildReport.fileCount} files)\n" +
+            $"Errors: {result.postBuildReport.errors.Count}, Warnings: {result.postBuildReport.warnings.Count}";
+
+        if (result.succeeded)
+        {
+            Debug.Log(result.summary);
+            if (revealInFinder && !Application.isBatchMode)
+            {
+                EditorUtility.RevealInFinder(resolvedExe);
+            }
+        }
+        else
+        {
+            Debug.LogError(result.summary);
+        }
+
+        return result;
+    }
+
+    public static bool LaunchWindowsTunnelLauncher(out string error)
+    {
+        error = null;
+        string batPath = ResolveProjectPath(WindowsTunnelLauncherPath);
+        if (!File.Exists(batPath))
+        {
+            error = $"Tunnel launcher not found at '{batPath}'.";
+            return false;
+        }
+
+        if (Application.platform != RuntimePlatform.WindowsEditor)
+        {
+            error = "Start-Playtest-Tunnel.bat is a Windows launcher and can only be started on Windows.";
+            return false;
+        }
+
+        try
+        {
+            var startInfo = new ProcessStartInfo
+            {
+                FileName = batPath,
+                WorkingDirectory = Path.GetDirectoryName(batPath),
+                UseShellExecute = true
+            };
+            Process.Start(startInfo);
+            Debug.Log($"[BuildAutomationTool] Launched {batPath}");
+            return true;
+        }
+        catch (Exception ex)
+        {
+            error = $"Failed to launch '{batPath}': {ex.Message}";
+            return false;
+        }
+    }
+
     #endregion
 
     #region Pre-Build Verification
@@ -375,35 +539,52 @@ public static class BuildAutomationTool
             timestampUtc = DateTime.UtcNow.ToString("o")
         };
 
-        string profilePath = targetKind == BuildTargetKind.WebGL ? WebGLProfilePath : LinuxServerProfilePath;
-        int expectedTarget = targetKind == BuildTargetKind.WebGL ? (int)BuildTarget.WebGL : (int)BuildTarget.StandaloneLinux64;
-        int expectedSubtarget = targetKind == BuildTargetKind.WebGL ? 0 : (int)StandaloneBuildSubtarget.Server;
-
-        // 1. Build Profile asset check
-        BuildProfile profile = AssetDatabase.LoadAssetAtPath<BuildProfile>(profilePath);
-        if (profile == null)
+        if (targetKind == BuildTargetKind.WindowsServer)
         {
-            report.errors.Add($"Missing BuildProfile asset at '{profilePath}'.");
+            // Windows Dedicated Server uses BuildPlayerOptions directly with StandaloneWindows64 + Server subtarget.
+            VerifyScenes(EditorBuildSettings.scenes, "EditorBuildSettings (WindowsServer)", report);
+            bool winSupported = BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Standalone, BuildTarget.StandaloneWindows64);
+            if (winSupported)
+            {
+                report.checks.Add("StandaloneWindows64 build target support is installed.");
+            }
+            else
+            {
+                report.warnings.Add("Windows Standalone/Server build support is not installed in this Unity Editor.");
+            }
         }
         else
         {
-            var so = new SerializedObject(profile);
-            SerializedProperty targetProp = so.FindProperty("m_BuildTarget");
-            SerializedProperty subtargetProp = so.FindProperty("m_Subtarget");
+            string profilePath = targetKind == BuildTargetKind.WebGL ? WebGLProfilePath : LinuxServerProfilePath;
+            int expectedTarget = targetKind == BuildTargetKind.WebGL ? (int)BuildTarget.WebGL : (int)BuildTarget.StandaloneLinux64;
+            int expectedSubtarget = targetKind == BuildTargetKind.WebGL ? 0 : (int)StandaloneBuildSubtarget.Server;
 
-            if (targetProp == null || targetProp.intValue != expectedTarget)
+            // 1. Build Profile asset check
+            BuildProfile profile = AssetDatabase.LoadAssetAtPath<BuildProfile>(profilePath);
+            if (profile == null)
             {
-                report.errors.Add($"BuildProfile '{profilePath}' has unexpected m_BuildTarget ({targetProp?.intValue}); expected {expectedTarget}.");
+                report.errors.Add($"Missing BuildProfile asset at '{profilePath}'.");
             }
-            if (subtargetProp == null || subtargetProp.intValue != expectedSubtarget)
+            else
             {
-                report.errors.Add($"BuildProfile '{profilePath}' has unexpected m_Subtarget ({subtargetProp?.intValue}); expected {expectedSubtarget}.");
-            }
+                var so = new SerializedObject(profile);
+                SerializedProperty targetProp = so.FindProperty("m_BuildTarget");
+                SerializedProperty subtargetProp = so.FindProperty("m_Subtarget");
 
-            // 2. Scenes check
-            EditorBuildSettingsScene[] scenes = profile.GetScenesForBuild();
-            VerifyScenes(scenes, profilePath, report);
-            report.checks.Add($"Verified BuildProfile '{profilePath}' target, subtarget, and scenes.");
+                if (targetProp == null || targetProp.intValue != expectedTarget)
+                {
+                    report.errors.Add($"BuildProfile '{profilePath}' has unexpected m_BuildTarget ({targetProp?.intValue}); expected {expectedTarget}.");
+                }
+                if (subtargetProp == null || subtargetProp.intValue != expectedSubtarget)
+                {
+                    report.errors.Add($"BuildProfile '{profilePath}' has unexpected m_Subtarget ({subtargetProp?.intValue}); expected {expectedSubtarget}.");
+                }
+
+                // 2. Scenes check
+                EditorBuildSettingsScene[] scenes = profile.GetScenesForBuild();
+                VerifyScenes(scenes, profilePath, report);
+                report.checks.Add($"Verified BuildProfile '{profilePath}' target, subtarget, and scenes.");
+            }
         }
 
         // 3. Target-specific PlayerSettings checks
@@ -672,6 +853,55 @@ public static class BuildAutomationTool
             else
             {
                 report.checks.Add($"Runtime payload verified (UnityPlayer.so={hasUnityPlayer}, GameAssembly.so={hasGameAssembly}, Managed={hasManaged}).");
+            }
+
+            VerifyServerConfigFile(Path.Combine(dataDir, "StreamingAssets", NetworkConfigLoader.ConfigFileName), report, required: true);
+        }
+
+        ComputeDirectoryStats(outputDir, out report.fileCount, out report.totalBytes);
+        report.passed = report.errors.Count == 0;
+        return report;
+    }
+
+    public static VerificationReport VerifyWindowsServerArtifacts(string executablePath)
+    {
+        string resolvedExe = ResolveProjectPath(string.IsNullOrWhiteSpace(executablePath) ? DefaultWindowsServerOutputPath : executablePath);
+        string outputDir = Path.GetDirectoryName(resolvedExe);
+        var report = new VerificationReport
+        {
+            target = BuildTargetKind.WindowsServer.ToString(),
+            stage = "Post-Build Artifact Verification",
+            timestampUtc = DateTime.UtcNow.ToString("o")
+        };
+
+        if (string.IsNullOrEmpty(outputDir) || !Directory.Exists(outputDir))
+        {
+            report.errors.Add($"Windows Server output directory not found: '{outputDir}'.");
+            report.passed = false;
+            return report;
+        }
+
+        RequireNonEmptyFile(resolvedExe, Path.GetFileName(resolvedExe), report);
+
+        string exeBaseName = Path.GetFileNameWithoutExtension(resolvedExe);
+        string dataDir = Path.Combine(outputDir, $"{exeBaseName}_Data");
+        if (!Directory.Exists(dataDir) || !Directory.EnumerateFileSystemEntries(dataDir).Any())
+        {
+            report.errors.Add($"Missing or empty server data folder '{exeBaseName}_Data/'.");
+        }
+        else
+        {
+            report.checks.Add($"Found non-empty '{exeBaseName}_Data/'.");
+            bool hasUnityPlayer = File.Exists(Path.Combine(outputDir, "UnityPlayer.dll"));
+            bool hasGameAssembly = File.Exists(Path.Combine(outputDir, "GameAssembly.dll"));
+            bool hasManaged = Directory.Exists(Path.Combine(dataDir, "Managed"));
+            if (!hasUnityPlayer && !hasGameAssembly && !hasManaged)
+            {
+                report.errors.Add("Windows Server runtime missing expected UnityPlayer.dll / GameAssembly.dll / _Data/Managed/.");
+            }
+            else
+            {
+                report.checks.Add($"Runtime payload verified (UnityPlayer.dll={hasUnityPlayer}, GameAssembly.dll={hasGameAssembly}, Managed={hasManaged}).");
             }
 
             VerifyServerConfigFile(Path.Combine(dataDir, "StreamingAssets", NetworkConfigLoader.ConfigFileName), report, required: true);

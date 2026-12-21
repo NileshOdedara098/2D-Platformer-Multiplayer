@@ -205,7 +205,12 @@ namespace Platformer.Networking
 
             if (configLoader != null)
             {
-                await configLoader.EnsureLoadedAndApplyAsync(isServer: true);
+                bool configured = await configLoader.EnsureLoadedAndApplyAsync(isServer: true);
+                if (!configured)
+                {
+                    Debug.LogError("[MultiRoomManager] Server transport configuration failed. Aborting dedicated server startup.");
+                    return false;
+                }
             }
 
             ConfigureNetworkManagerForMultiRoom();
@@ -214,7 +219,8 @@ namespace Platformer.Networking
             bool started = NetworkManager.Singleton.StartServer();
             if (!started)
             {
-                Debug.LogError("[MultiRoomManager] NetworkManager.StartServer() returned false.");
+                ushort listenPort = configLoader != null ? configLoader.CurrentEndpoint.port : (ushort)7777;
+                Debug.LogError($"[MultiRoomManager] NetworkManager.StartServer() returned false. Check if TCP port {listenPort} is already in use by another GameServer.exe process.");
                 UnregisterNetworkCallbacks();
                 return false;
             }

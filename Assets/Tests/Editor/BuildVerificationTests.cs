@@ -26,6 +26,14 @@ namespace Game2DPlatformerMultiplayer.Tests.EditMode
         }
 
         [Test]
+        public void PreBuildChecks_WindowsServer_Pass()
+        {
+            BuildAutomationTool.VerificationReport report =
+                BuildAutomationTool.RunPreBuildChecks(BuildAutomationTool.BuildTargetKind.WindowsServer);
+            Assert.IsTrue(report.passed, report.FormatSummary());
+        }
+
+        [Test]
         public void BuildProfiles_ExistAndMatchExpectedTargetsAndScenes()
         {
             var webgl = AssetDatabase.LoadAssetAtPath<BuildProfile>(BuildAutomationTool.WebGLProfilePath);
@@ -64,6 +72,20 @@ namespace Game2DPlatformerMultiplayer.Tests.EditMode
 
             BuildAutomationTool.VerificationReport report =
                 BuildAutomationTool.VerifyLinuxServerArtifacts(BuildAutomationTool.DefaultLinuxServerOutputPath);
+            Assert.IsTrue(report.passed, report.FormatSummary());
+        }
+
+        [Test]
+        public void WindowsServerArtifacts_VerifyWhenPresent()
+        {
+            string exePath = BuildAutomationTool.ResolveProjectPath(BuildAutomationTool.DefaultWindowsServerOutputPath);
+            if (!File.Exists(exePath))
+            {
+                Assert.Inconclusive("Windows server binary not present yet. Build the Windows Dedicated Server to run artifact checks.");
+            }
+
+            BuildAutomationTool.VerificationReport report =
+                BuildAutomationTool.VerifyWindowsServerArtifacts(BuildAutomationTool.DefaultWindowsServerOutputPath);
             Assert.IsTrue(report.passed, report.FormatSummary());
         }
 

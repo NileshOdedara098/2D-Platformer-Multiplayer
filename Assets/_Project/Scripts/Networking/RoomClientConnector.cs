@@ -23,6 +23,10 @@ namespace Platformer.Networking
         [Header("Config Loader (Optional — auto-resolved)")]
         [SerializeField] private NetworkConfigLoader configLoader;
 
+        [Header("URL Invite Handling")]
+        [Tooltip("When true and the WebGL URL contains ?room=XXXX (with ?server=... or configured serverUrl), automatically join that private room on startup.")]
+        [SerializeField] private bool autoJoinInviteRoomFromUrl = true;
+
         [Header("Optional UI Bindings")]
         [SerializeField] private Text statusText;
         [SerializeField] private InputField roomCodeInput;
@@ -38,6 +42,7 @@ namespace Platformer.Networking
 
         public bool IsConnecting { get; private set; }
         public string ActiveRoomCode { get; private set; }
+        public string PendingInviteRoomCode { get; private set; }
         public string LastDisconnectReason { get; private set; }
 
         private bool _callbacksRegistered;
@@ -69,12 +74,61 @@ namespace Platformer.Networking
 #endif
         }
 
-        private void Start()
+        private async void Start()
         {
 #if !UNITY_SERVER
             if (quickMatchButton != null) quickMatchButton.onClick.AddListener(QuickMatch);
             if (joinPrivateButton != null) joinPrivateButton.onClick.AddListener(JoinPrivateFromInput);
             if (createPrivateButton != null) createPrivateButton.onClick.AddListener(CreateAndJoinPrivateRoom);
+
+            await ApplyInviteRoomFromUrlAsync();
+#endif
+        }
+
+        private async Task ApplyInviteRoomFromUrlAsync()
+        {
+#if UNITY_SERVER
+            await Task.CompletedTask;
+#else
+            string inviteCode = null;
+            bool endpointConfigured = false;
+
+            if (configLoader != null)
+            {
+                endpointConfigured = await configLoader.EnsureLoadedAndApplyAsync(isServer: false);
+                inviteCode = configLoader.InviteRoomCodeFromUrl;
+            }
+            else if (!string.IsNullOrWhiteSpace(Application.absoluteURL))
+            {
+                var dummyEndpoint = new NetworkConfigLoader.ResolvedEndpoint();
+                NetworkConfigLoader.ApplyUrlQueryOverrides(Application.absoluteURL, ref dummyEndpoint, out inviteCode);
+            }
+
+            if (string.IsNullOrWhiteSpace(inviteCode))
+            {
+                return;
+            }
+
+            string normalized = NormalizeRoomCode(inviteCode);
+            if (normalized.Length != 4)
+            {
+                return;
+            }
+
+            PendingInviteRoomCode = normalized;
+            if (roomCodeInput != null)
+            {
+                roomCodeInput.text = normalized;
+            }
+
+            SetActiveRoomCode(normalized);
+            SetStatus($"Invite link loaded for room {normalized}.");
+            Debug.Log($"[RoomClientConnector] Detected invite room code from URL: {normalized}");
+
+            if (autoJoinInviteRoomFromUrl && endpointConfigured && !IsConnecting)
+            {
+                await ConnectPrivateRoomAsync(normalized);
+            }
 #endif
         }
 
@@ -211,7 +265,7 @@ namespace Platformer.Networking
                     bool configured = await configLoader.EnsureLoadedAndApplyAsync(isServer: false);
                     if (!configured)
                     {
-                        const string err = "Server endpoint is not configured.";
+                        const string err = "No server URL configured. Open with ?server=<tunnel-host>&port=443.";
                         IsConnecting = false;
                         SetButtonsInteractable(true);
                         SetStatus(err);
@@ -316,7 +370,7 @@ namespace Platformer.Networking
             }
             else
             {
-                const string msg = "Disconnected from server.";
+                const string msg = "Disconnected from server. The host or tunnel may have gone offline.";
                 SetStatus(msg);
                 OnDisconnected?.Invoke(msg);
                 Debug.Log($"[RoomClientConnector] {msg}");

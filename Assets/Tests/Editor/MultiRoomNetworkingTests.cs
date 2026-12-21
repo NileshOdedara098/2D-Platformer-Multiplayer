@@ -112,6 +112,32 @@ namespace Game2DPlatformerMultiplayer.Tests.EditMode
         }
 
         [Test]
+        public void NetworkConfigLoader_ParsesCloudflareTunnelUrlAndInviteRoom()
+        {
+            var ep = new NetworkConfigLoader.ResolvedEndpoint
+            {
+                host = "",
+                port = 0,
+                listenAddress = "0.0.0.0",
+                webSocketPath = "/",
+                useWebSockets = true,
+                useEncryption = true
+            };
+
+            NetworkConfigLoader.ApplyUrlQueryOverrides(
+                "https://user.github.io/game/?server=demo-words.trycloudflare.com&port=443&room=ABCD",
+                ref ep,
+                out string inviteRoom);
+            NetworkConfigLoader.NormalizeServerUrl(ref ep, isServer: false);
+
+            Assert.AreEqual("demo-words.trycloudflare.com", ep.host);
+            Assert.AreEqual((ushort)443, ep.port);
+            Assert.IsTrue(ep.useWebSockets);
+            Assert.IsTrue(ep.useEncryption);
+            Assert.AreEqual("ABCD", inviteRoom);
+        }
+
+        [Test]
         public void NetworkPrefabLists_AllEntriesHaveNetworkObjectAndRoomEntity()
         {
             string[] listPaths =

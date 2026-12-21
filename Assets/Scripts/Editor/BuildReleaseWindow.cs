@@ -10,12 +10,14 @@ public class BuildReleaseWindow : EditorWindow
 {
     private const string PrefWebGLOutput = "BuildReleaseWindow.WebGLOutputDir";
     private const string PrefServerOutput = "BuildReleaseWindow.LinuxServerOutputPath";
+    private const string PrefWindowsServerOutput = "BuildReleaseWindow.WindowsServerOutputPath";
     private const string PrefDevBuild = "BuildReleaseWindow.DevelopmentBuild";
     private const string PrefCleanOutput = "BuildReleaseWindow.CleanOutput";
     private const string PrefRevealOutput = "BuildReleaseWindow.RevealOutput";
 
     private string webGLOutputDir;
     private string linuxServerOutputPath;
+    private string windowsServerOutputPath;
     private bool developmentBuild;
     private bool cleanOutput = true;
     private bool revealAfterBuild = true;
@@ -35,6 +37,7 @@ public class BuildReleaseWindow : EditorWindow
     {
         webGLOutputDir = EditorPrefs.GetString(PrefWebGLOutput, BuildAutomationTool.DefaultWebGLOutputDir);
         linuxServerOutputPath = EditorPrefs.GetString(PrefServerOutput, BuildAutomationTool.DefaultLinuxServerOutputPath);
+        windowsServerOutputPath = EditorPrefs.GetString(PrefWindowsServerOutput, BuildAutomationTool.DefaultWindowsServerOutputPath);
         developmentBuild = EditorPrefs.GetBool(PrefDevBuild, false);
         cleanOutput = EditorPrefs.GetBool(PrefCleanOutput, true);
         revealAfterBuild = EditorPrefs.GetBool(PrefRevealOutput, true);
@@ -44,6 +47,7 @@ public class BuildReleaseWindow : EditorWindow
     {
         EditorPrefs.SetString(PrefWebGLOutput, webGLOutputDir);
         EditorPrefs.SetString(PrefServerOutput, linuxServerOutputPath);
+        EditorPrefs.SetString(PrefWindowsServerOutput, windowsServerOutputPath);
         EditorPrefs.SetBool(PrefDevBuild, developmentBuild);
         EditorPrefs.SetBool(PrefCleanOutput, cleanOutput);
         EditorPrefs.SetBool(PrefRevealOutput, revealAfterBuild);
@@ -61,6 +65,7 @@ public class BuildReleaseWindow : EditorWindow
         EditorGUILayout.LabelField("Output Paths & Options", EditorStyles.boldLabel);
         webGLOutputDir = EditorGUILayout.TextField("WebGL Folder", webGLOutputDir);
         linuxServerOutputPath = EditorGUILayout.TextField("Linux Server Binary", linuxServerOutputPath);
+        windowsServerOutputPath = EditorGUILayout.TextField("Windows Server Exe", windowsServerOutputPath);
 
         EditorGUILayout.BeginHorizontal();
         developmentBuild = EditorGUILayout.ToggleLeft("Development Build", developmentBuild, GUILayout.Width(140));
@@ -90,6 +95,26 @@ public class BuildReleaseWindow : EditorWindow
             SetResult(res.summary, res.succeeded);
         }
 
+        GUI.backgroundColor = new Color(0.95f, 0.72f, 0.30f);
+        if (GUILayout.Button("Build Windows Dedicated Server (Local Test)", GUILayout.Height(32)))
+        {
+            BuildAutomationTool.BuildExecutionResult res = BuildAutomationTool.BuildWindowsServer(windowsServerOutputPath, developmentBuild, cleanOutput, revealAfterBuild);
+            SetResult(res.summary, res.succeeded);
+        }
+
+        GUI.backgroundColor = new Color(0.65f, 0.50f, 0.95f);
+        if (GUILayout.Button("Launch Local Server + Cloudflare Tunnel", GUILayout.Height(28)))
+        {
+            if (BuildAutomationTool.LaunchWindowsTunnelLauncher(out string err))
+            {
+                SetResult("Launched ServerDeploy/Start-Playtest-Tunnel.bat", true);
+            }
+            else
+            {
+                SetResult(err, false);
+            }
+        }
+
         GUI.backgroundColor = previousBg;
         if (GUILayout.Button("Build All (WebGL + Linux Server)", GUILayout.Height(28)))
         {
@@ -108,14 +133,16 @@ public class BuildReleaseWindow : EditorWindow
         if (GUILayout.Button("Run Pre-Build Checks"))
         {
             var webgl = BuildAutomationTool.RunPreBuildChecks(BuildAutomationTool.BuildTargetKind.WebGL);
-            var server = BuildAutomationTool.RunPreBuildChecks(BuildAutomationTool.BuildTargetKind.LinuxServer);
-            SetResult($"{webgl.FormatSummary()}\n{server.FormatSummary()}", webgl.passed && server.passed);
+            var linuxServer = BuildAutomationTool.RunPreBuildChecks(BuildAutomationTool.BuildTargetKind.LinuxServer);
+            var winServer = BuildAutomationTool.RunPreBuildChecks(BuildAutomationTool.BuildTargetKind.WindowsServer);
+            SetResult($"{webgl.FormatSummary()}\n{linuxServer.FormatSummary()}\n{winServer.FormatSummary()}", webgl.passed && linuxServer.passed && winServer.passed);
         }
         if (GUILayout.Button("Verify Existing Artifacts"))
         {
             var webgl = BuildAutomationTool.VerifyWebGLArtifacts(webGLOutputDir);
-            var server = BuildAutomationTool.VerifyLinuxServerArtifacts(linuxServerOutputPath);
-            SetResult($"{webgl.FormatSummary()}\n{server.FormatSummary()}", webgl.passed && server.passed);
+            var linuxServer = BuildAutomationTool.VerifyLinuxServerArtifacts(linuxServerOutputPath);
+            var winServer = BuildAutomationTool.VerifyWindowsServerArtifacts(windowsServerOutputPath);
+            SetResult($"{webgl.FormatSummary()}\n{linuxServer.FormatSummary()}\n{winServer.FormatSummary()}", webgl.passed && linuxServer.passed && winServer.passed);
         }
         EditorGUILayout.EndHorizontal();
 
@@ -124,9 +151,14 @@ public class BuildReleaseWindow : EditorWindow
         {
             RevealIfExists(BuildAutomationTool.ResolveProjectPath(webGLOutputDir));
         }
-        if (GUILayout.Button("Reveal Server Folder"))
+        if (GUILayout.Button("Reveal Linux Server"))
         {
             string exeDir = Path.GetDirectoryName(BuildAutomationTool.ResolveProjectPath(linuxServerOutputPath));
+            RevealIfExists(exeDir);
+        }
+        if (GUILayout.Button("Reveal Win Server"))
+        {
+            string exeDir = Path.GetDirectoryName(BuildAutomationTool.ResolveProjectPath(windowsServerOutputPath));
             RevealIfExists(exeDir);
         }
         EditorGUILayout.EndHorizontal();

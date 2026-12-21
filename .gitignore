@@ -81,8 +81,10 @@ crashlytics-build.properties
 /[Aa]ssets/[Ss]treamingAssets/build_info
 /[Aa]ssets/[Ss]treamingAssets/build_info.meta
 
-# Server deployment secrets & build artifacts
-ServerDeploy/.env
+# Local server builds & secrets (Public Repo Safety)
+Builds/
+LocalServerBuild/
 ServerBuild/
+ServerDeploy/.env
 *.key
 *.pem
