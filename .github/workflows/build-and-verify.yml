@@ -1,0 +1,150 @@
+name: Verify Project & WebGL Build (No Secrets Required)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "Assets/**"
+      - "ProjectSettings/**"
+      - "Packages/**"
+      - "WebGLBuild/**"
+      - ".github/workflows/**"
+  pull_request:
+    paths:
+      - "Assets/**"
+      - "ProjectSettings/**"
+      - "Packages/**"
+      - "WebGLBuild/**"
+      - ".github/workflows/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: "verify-${{ github.ref }}"
+  cancel-in-progress: true
+
+jobs:
+  # 100% license-free and secret-free repository, config, and architecture verification.
+  verify-project-config:
+    name: Verify Unity Config & Architecture
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate ProjectSettings, Build Profiles, and Scenes
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          SETTINGS="ProjectSettings/ProjectSettings.asset"
+          test -f "$SETTINGS"
+          grep -Eq "webGLCompressionFormat: (0|1)" "$SETTINGS" || { echo "::error::webGLCompressionFormat must be Brotli (0) or Gzip (1)"; exit 1; }
+          grep -Eq "webGLDecompressionFallback: 1" "$SETTINGS" || { echo "::error::webGLDecompressionFallback must be enabled (1) for GitHub Pages"; exit 1; }
+          grep -Eq "webGLThreadsSupport: 0" "$SETTINGS" || { echo "::error::webGLThreadsSupport must be disabled (0) for GitHub Pages"; exit 1; }
+          grep -Eq "dedicatedServerOptimizations: 1" "$SETTINGS" || { echo "::error::dedicatedServerOptimizations must be enabled (1)"; exit 1; }
+
+          test -f "Assets/Settings/Build Profiles/WebGL.asset" || { echo "::error::Missing WebGL Build Profile"; exit 1; }
+          test -f "Assets/Settings/Build Profiles/LinuxDedicatedServer.asset" || { echo "::error::Missing LinuxDedicatedServer Build Profile"; exit 1; }
+
+          BUILD_SCENES="ProjectSettings/EditorBuildSettings.asset"
+          grep -q "Assets/Scenes/MainMenu.unity" "$BUILD_SCENES" || { echo "::error::MainMenu.unity missing from EditorBuildSettings"; exit 1; }
+          grep -q "Assets/Scenes/GamePlay.unity" "$BUILD_SCENES" || { echo "::error::GamePlay.unity missing from EditorBuildSettings"; exit 1; }
+
+          echo "ProjectSettings, Build Profiles, and scenes verified."
+
+      - name: Security-check server-config.json and C# MonoBehaviour conventions
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, re
+
+          # 1. Validate server-config.json contains no hardcoded private IPs or TLS private keys
+          cfg = pathlib.Path("Assets/StreamingAssets/server-config.json")
+          assert cfg.exists(), f"Missing {cfg}"
+          raw = cfg.read_text(encoding="utf-8")
+          json.loads(raw)
+          for forbidden in ("127.0.0.1", "192.168.", "BEGIN PRIVATE KEY"):
+              assert forbidden not in raw, f"Forbidden token '{forbidden}' found in {cfg}"
+          print("server-config.json valid and clean.")
+
+          # 2. Check no Unity license/credential secrets are referenced in workflows
+          secret_pattern = re.compile(r"secrets\s*\.\s*UNITY_[A-Z0-9_]+")
+          for wf in sorted(pathlib.Path(".github/workflows").glob("*.yml")):
+              wf_text = wf.read_text(encoding="utf-8")
+              match = secret_pattern.search(wf_text)
+              assert match is None, f"Unexpected Unity secret reference '{match.group(0)}' in {wf}"
+          print("Workflows contain no Unity credential/license secret references.")
+
+          # 3. Verify MonoBehaviour-per-file naming convention under Assets/Scripts
+          mb_regex = re.compile(r"\bclass\s+(\w+)\s*:\s*[^{]*\bMonoBehaviour\b")
+          scripts_root = pathlib.Path("Assets/Scripts")
+          checked = 0
+          for cs_file in sorted(scripts_root.rglob("*.cs")):
+              text = cs_file.read_text(encoding="utf-8", errors="ignore")
+              matches = mb_regex.findall(text)
+              assert len(matches) <= 1, f"{cs_file} declares multiple MonoBehaviours: {matches}"
+              if len(matches) == 1:
+                  assert matches[0] == cs_file.stem, f"{cs_file} class '{matches[0]}' does not match filename '{cs_file.stem}'"
+              checked += 1
+          print(f"Checked {checked} C# script(s) under Assets/Scripts.")
+          PY
+
+      - name: Validate workflow YAML syntax
+        shell: bash
+        run: |
+          python3 -c "import yaml" 2>/dev/null || python3 -m pip install -q pyyaml
+          python3 - <<'PY'
+          import yaml, pathlib
+          for path in sorted(pathlib.Path(".github/workflows").glob("*.yml")):
+              yaml.safe_load(path.read_text(encoding="utf-8"))
+              print(f"Valid YAML: {path}")
+          PY
+
+  # Verifies exported WebGLBuild/ artifacts without requiring Unity or any secrets.
+  verify-webgl-artifacts:
+    name: Verify WebGL Build Artifacts
+    needs: verify-project-config
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify WebGLBuild/ structure and hygiene
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ ! -d "WebGLBuild" ]; then
+            echo "::notice::WebGLBuild/ has not been exported yet. Build locally via 'Build -> Open Build Release Window' and push WebGLBuild/ to deploy."
+            exit 0
+          fi
+
+          test -s "WebGLBuild/index.html" || { echo "::error::Missing or empty WebGLBuild/index.html"; exit 1; }
+          test -d "WebGLBuild/TemplateData" || { echo "::error::Missing WebGLBuild/TemplateData/"; exit 1; }
+          test -d "WebGLBuild/Build" || { echo "::error::Missing WebGLBuild/Build/"; exit 1; }
+
+          ls WebGLBuild/Build/*.loader.js >/dev/null || { echo "::error::Missing *.loader.js in WebGLBuild/Build/"; exit 1; }
+          ls WebGLBuild/Build/*.framework.js* >/dev/null || { echo "::error::Missing *.framework.js* in WebGLBuild/Build/"; exit 1; }
+          ls WebGLBuild/Build/*.wasm* >/dev/null || { echo "::error::Missing *.wasm* in WebGLBuild/Build/"; exit 1; }
+          ls WebGLBuild/Build/*.data* >/dev/null || { echo "::error::Missing *.data* in WebGLBuild/Build/"; exit 1; }
+
+          if [ -f "WebGLBuild/StreamingAssets/server-config.json" ]; then
+            ! grep -Eq "127\.0\.0\.1|192\.168\.|BEGIN PRIVATE KEY" "WebGLBuild/StreamingAssets/server-config.json" || {
+              echo "::error::Forbidden IP or key found in WebGLBuild/StreamingAssets/server-config.json"
+              exit 1
+            }
+          fi
+
+          if [ ! -f "WebGLBuild/.nojekyll" ]; then
+            echo "::warning::WebGLBuild/.nojekyll is missing locally (deploy-webgl.yml will create it automatically during Pages deploy)."
+          fi
+
+          echo "WebGL build size:"
+          du -sh WebGLBuild WebGLBuild/Build
+          TOTAL_BYTES=$(du -sb WebGLBuild | awk '{print $1}')
+          if [ "$TOTAL_BYTES" -gt 157286400 ]; then
+            echo "::warning::WebGLBuild exceeds 150 MB ($TOTAL_BYTES bytes)."
+          fi

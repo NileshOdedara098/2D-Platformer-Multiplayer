@@ -1,0 +1,49 @@
+name: Deploy Unity WebGL to GitHub Pages
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "WebGLBuild/**"
+      - ".github/workflows/deploy-webgl.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: "pages"
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify WebGLBuild and disable Jekyll
+        run: |
+          if [ ! -f "WebGLBuild/index.html" ]; then
+            echo "::error::WebGLBuild/index.html not found. Export a Unity WebGL build into WebGLBuild/ and push it to main before deploying."
+            exit 1
+          fi
+          touch WebGLBuild/.nojekyll
+
+      - name: Setup GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload WebGL build artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: "WebGLBuild"
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
