@@ -115,6 +115,12 @@ public class BuildReleaseWindow : EditorWindow
             }
         }
 
+        GUI.backgroundColor = new Color(0.25f, 0.72f, 0.85f);
+        if (GUILayout.Button("Open Live Server Monitor", GUILayout.Height(26)))
+        {
+            ServerMonitorWindow.ShowWindow();
+        }
+
         GUI.backgroundColor = previousBg;
         if (GUILayout.Button("Build All (WebGL + Linux Server)", GUILayout.Height(28)))
         {

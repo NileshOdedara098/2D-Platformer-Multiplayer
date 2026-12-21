@@ -9,6 +9,7 @@ param(
     [string]$WebGlBaseUrl = "",
     [string]$ServerExe = "",
     [int]$Port = 7777,
+    [int]$TelemetryPort = 7778,
     [string]$ListenAddress = "127.0.0.1",
     [switch]$KillExisting,
     [int]$ServerStartTimeoutSeconds = 30,
@@ -25,6 +26,7 @@ if ([string]::IsNullOrWhiteSpace($ServerExe)) {
 }
 $serverDir = Split-Path -Parent $ServerExe
 $serverLogPath = Join-Path $serverDir "server.log"
+$tunnelStatusPath = Join-Path $serverDir "tunnel-status.json"
 $envFilePath = Join-Path $scriptDir ".env"
 
 # Load optional WEBGL_BASE_URL from gitignored ServerDeploy/.env
@@ -130,9 +132,12 @@ if ($existingConns.Count -gt 0) {
     Start-Sleep -Seconds 1
 }
 
-# Ensure fresh server log
+# Ensure fresh server log and clear any stale tunnel status metadata
 if (Test-Path $serverLogPath) {
     Remove-Item $serverLogPath -Force -ErrorAction SilentlyContinue
+}
+if (Test-Path $tunnelStatusPath) {
+    Remove-Item $tunnelStatusPath -Force -ErrorAction SilentlyContinue
 }
 
 $serverProc = $null
@@ -146,6 +151,9 @@ try {
     $env:SERVER_PORT = "$Port"
     $env:USE_WEBSOCKETS = "true"
     $env:USE_ENCRYPTION = "false"
+    # Loopback-only telemetry for Unity Editor Live Server Monitor (never exposed through Cloudflare Tunnel).
+    $env:ENABLE_LOCAL_TELEMETRY = "true"
+    $env:TELEMETRY_PORT = "$TelemetryPort"
 
     $serverArgs = @(
         "-batchmode",
@@ -231,9 +239,26 @@ try {
         exit 1
     }
 
-    # 6. Build URLs & copy to clipboard
+    # 6. Build URLs, write gitignored tunnel-status.json, and copy Quick Match URL to clipboard
     $quickMatchUrl = "${WebGlBaseUrl}/?server=${tunnelHost}&port=443"
     $privateInviteUrl = "${WebGlBaseUrl}/?server=${tunnelHost}&port=443&room=ABCD"
+    $startedAtUtc = [DateTime]::UtcNow.ToString("o")
+
+    $tunnelStatus = [ordered]@{
+        tunnelHost        = $tunnelHost
+        quickMatchUrl     = $quickMatchUrl
+        privateExampleUrl = $privateInviteUrl
+        serverPid         = $serverProc.Id
+        tunnelPid         = $tunnelProc.Id
+        serverPort        = $Port
+        telemetryPort     = $TelemetryPort
+        startedAtUtc      = $startedAtUtc
+    }
+    try {
+        $tunnelStatus | ConvertTo-Json -Depth 3 | Set-Content -Path $tunnelStatusPath -Encoding UTF8
+    } catch {
+        Write-Host "[WARN] Could not write tunnel-status.json: $($_.Exception.Message)" -ForegroundColor Yellow
+    }
 
     $clipboardCopied = $false
     try {
@@ -249,6 +274,7 @@ try {
     Write-Host "  Tunnel Hostname : $tunnelHost" -ForegroundColor White
     Write-Host "  Quick Match URL : $quickMatchUrl" -ForegroundColor Green
     Write-Host "  Private Example : $privateInviteUrl" -ForegroundColor Yellow
+    Write-Host "  Local Telemetry : http://127.0.0.1:${TelemetryPort}/snapshot (loopback only)" -ForegroundColor DarkCyan
     if ($clipboardCopied) {
         Write-Host "  Clipboard       : Quick Match URL copied!" -ForegroundColor DarkGreen
     }
@@ -302,7 +328,7 @@ finally {
         Write-Host "  Stopped GameServer.exe (PID $($serverProc.Id))." -ForegroundColor DarkGray
     }
 
-    foreach ($tempFile in @($tunnelLogPath, "$tunnelLogPath.err")) {
+    foreach ($tempFile in @($tunnelLogPath, "$tunnelLogPath.err", $tunnelStatusPath)) {
         if ($tempFile -and (Test-Path $tempFile)) {
             Remove-Item $tempFile -Force -ErrorAction SilentlyContinue
         }

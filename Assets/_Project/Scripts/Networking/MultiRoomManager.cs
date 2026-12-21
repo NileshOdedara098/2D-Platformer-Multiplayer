@@ -88,6 +88,11 @@ namespace Platformer.Networking
         private readonly Dictionary<ulong, int> _clientToRoomId = new Dictionary<ulong, int>();
         private readonly Dictionary<ulong, PendingAssignment> _pendingAssignments = new Dictionary<ulong, PendingAssignment>();
         private readonly List<ulong> _staleClientBuffer = new List<ulong>(8);
+        private readonly ServerEventRingBuffer _eventLog = new ServerEventRingBuffer(ServerEventRingBuffer.DefaultCapacity);
+        private float _serverStartRealtime;
+        private float _fpsSampleStartRealtime;
+        private int _fpsFrameCount;
+        private float _lastMeasuredFps;
         private bool _callbacksRegistered;
         private bool _serverStarted;
 
@@ -123,12 +128,19 @@ namespace Platformer.Networking
             }
 
             InitializeRooms();
+            _fpsSampleStartRealtime = Time.realtimeSinceStartup;
 
 #if UNITY_SERVER
             QualitySettings.vSyncCount = 0;
             Application.targetFrameRate = serverTargetFrameRate;
             AudioListener.volume = 0f;
-            Debug.Log($"[MultiRoomManager] Dedicated Server initialized (targetFrameRate={serverTargetFrameRate}, maxRooms={maxRooms}, maxPlayersPerRoom={maxPlayersPerRoom}, spacingX={roomSpacingX}).");
+            if (GetComponent<ServerTelemetryBridge>() == null)
+            {
+                gameObject.AddComponent<ServerTelemetryBridge>();
+            }
+            string initMsg = $"Dedicated Server initialized (targetFrameRate={serverTargetFrameRate}, maxRooms={maxRooms}, maxPlayersPerRoom={maxPlayersPerRoom}, spacingX={roomSpacingX}).";
+            _eventLog.Add("INFO", "Server", initMsg);
+            Debug.Log($"[MultiRoomManager] {initMsg}");
 #endif
         }
 
@@ -144,12 +156,21 @@ namespace Platformer.Networking
 
         private void Update()
         {
+            float now = Time.realtimeSinceStartup;
+            _fpsFrameCount++;
+            float sampleElapsed = now - _fpsSampleStartRealtime;
+            if (sampleElapsed >= 0.5f)
+            {
+                _lastMeasuredFps = _fpsFrameCount / sampleElapsed;
+                _fpsFrameCount = 0;
+                _fpsSampleStartRealtime = now;
+            }
+
             if (_pendingAssignments.Count == 0 || !IsServerListening())
             {
                 return;
             }
 
-            float now = Time.realtimeSinceStartup;
             _staleClientBuffer.Clear();
             foreach (var kvp in _pendingAssignments)
             {
@@ -220,12 +241,17 @@ namespace Platformer.Networking
             if (!started)
             {
                 ushort listenPort = configLoader != null ? configLoader.CurrentEndpoint.port : (ushort)7777;
-                Debug.LogError($"[MultiRoomManager] NetworkManager.StartServer() returned false. Check if TCP port {listenPort} is already in use by another GameServer.exe process.");
+                string err = $"NetworkManager.StartServer() returned false. Check if TCP port {listenPort} is already in use by another GameServer.exe process.";
+                _eventLog.Add("ERR", "Transport", err);
+                Debug.LogError($"[MultiRoomManager] {err}");
                 UnregisterNetworkCallbacks();
                 return false;
             }
 
             _serverStarted = true;
+            _serverStartRealtime = Time.realtimeSinceStartup;
+            string epText = FormatListeningEndpoint();
+            _eventLog.Add("INFO", "Transport", $"Dedicated server listening on {epText}.");
             Debug.Log("[MultiRoomManager] Multi-room dedicated server started and awaiting connections.");
             return true;
         }
@@ -331,6 +357,7 @@ namespace Platformer.Networking
                     response.Approved = false;
                     response.Reason = parseError;
                     response.CreatePlayerObject = false;
+                    _eventLog.Add("WARN", "Auth", $"Rejected client {request.ClientNetworkId}: {parseError}");
                     return;
                 }
 
@@ -343,6 +370,7 @@ namespace Platformer.Networking
                     response.Approved = false;
                     response.Reason = rejectReason;
                     response.CreatePlayerObject = false;
+                    _eventLog.Add("WARN", "Auth", $"Rejected client {request.ClientNetworkId}: {rejectReason}");
                     Debug.Log($"[MultiRoomManager] Rejected client {request.ClientNetworkId}: {rejectReason}");
                     return;
                 }
@@ -358,12 +386,15 @@ namespace Platformer.Networking
 
                 response.Approved = true;
                 response.CreatePlayerObject = false;
-                Debug.Log($"[MultiRoomManager] Approved client {request.ClientNetworkId} -> Room {assignedRoomId}" +
-                          (isPrivate ? $" (CODE:{roomCode})" : " (QUICK)") +
-                          $" [{slot.Occupancy}/{maxPlayersPerRoom}].");
+                string approveMsg = $"Approved client {request.ClientNetworkId} -> Room {assignedRoomId}" +
+                                    (isPrivate ? $" (CODE:{roomCode})" : " (QUICK)") +
+                                    $" [{slot.Occupancy}/{maxPlayersPerRoom}].";
+                _eventLog.Add("INFO", "Auth", approveMsg);
+                Debug.Log($"[MultiRoomManager] {approveMsg}");
             }
             catch (Exception ex)
             {
+                _eventLog.Add("ERR", "Errors", $"ApprovalCheck exception: {ex.Message}");
                 Debug.LogError($"[MultiRoomManager] ApprovalCheck exception: {ex.Message}");
                 response.Approved = false;
                 response.Reason = "Internal server error.";
@@ -470,6 +501,7 @@ namespace Platformer.Networking
             }
             else
             {
+                _eventLog.Add("WARN", "Auth", $"Client {clientId} connected without a pending room assignment.");
                 Debug.LogWarning($"[MultiRoomManager] Client {clientId} connected without a pending room assignment.");
                 NetworkManager.Singleton.DisconnectClient(clientId, "Missing room assignment.");
                 return;
@@ -491,7 +523,9 @@ namespace Platformer.Networking
             // Spawn the client's player avatar at the room's spawn position.
             SpawnPlayerInRoom(slot, clientId);
 
-            Debug.Log($"[MultiRoomManager] Client {clientId} joined Room {roomId} ({slot.ClientIds.Count}/{maxPlayersPerRoom}). Active rooms: {ActiveRoomCount}/{maxRooms}.");
+            string joinMsg = $"Client {clientId} joined Room {roomId} ({slot.ClientIds.Count}/{maxPlayersPerRoom}). Active rooms: {ActiveRoomCount}/{maxRooms}.";
+            _eventLog.Add("INFO", "Rooms", joinMsg);
+            Debug.Log($"[MultiRoomManager] {joinMsg}");
         }
 
         private void OnClientDisconnected(ulong clientId)
@@ -520,7 +554,9 @@ namespace Platformer.Networking
                 }
             }
 
-            Debug.Log($"[MultiRoomManager] Client {clientId} left Room {roomId} ({slot.ClientIds.Count}/{maxPlayersPerRoom} remaining).");
+            string leaveMsg = $"Client {clientId} left Room {roomId} ({slot.ClientIds.Count}/{maxPlayersPerRoom} remaining).";
+            _eventLog.Add("INFO", "Rooms", leaveMsg);
+            Debug.Log($"[MultiRoomManager] {leaveMsg}");
 
             // Zero-idle teardown: destroy level and release room slot immediately when empty.
             if (slot.ClientIds.Count == 0 && slot.PendingClientIds.Count == 0)
@@ -589,7 +625,9 @@ namespace Platformer.Networking
                 roomEntity.SetRoom(slot.RoomId);
             }
 
-            Debug.Log($"[MultiRoomManager] Spawned LevelRoom_{slot.RoomId} at {origin}.");
+            string spawnMsg = $"Spawned LevelRoom_{slot.RoomId} at {origin}.";
+            _eventLog.Add("INFO", "Rooms", spawnMsg);
+            Debug.Log($"[MultiRoomManager] {spawnMsg}");
         }
 
         private void SpawnPlayerInRoom(RoomSlot slot, ulong clientId)
@@ -666,7 +704,9 @@ namespace Platformer.Networking
             }
 
             ReleaseSlotMetadata(slot);
-            Debug.Log($"[MultiRoomManager] Destroyed empty Room {slot.RoomId} and freed slot. Active rooms: {ActiveRoomCount}/{maxRooms}.");
+            string destroyMsg = $"Destroyed empty Room {slot.RoomId} and freed slot. Active rooms: {ActiveRoomCount}/{maxRooms}.";
+            _eventLog.Add("INFO", "Rooms", destroyMsg);
+            Debug.Log($"[MultiRoomManager] {destroyMsg}");
         }
 
         private void ReleaseSlotMetadata(RoomSlot slot)
@@ -856,6 +896,7 @@ namespace Platformer.Networking
 
             RoomSlot slot = _rooms[roomId];
             slot.MatchEnded = true;
+            _eventLog.Add("INFO", "Rooms", $"Match ended in Room {roomId}.");
 
             if (!IsServerListening()) return;
 
@@ -877,6 +918,105 @@ namespace Platformer.Networking
         public int GetRoomPlayerCount(int roomId)
         {
             return IsValidRoomId(roomId) ? _rooms[roomId].ClientIds.Count : 0;
+        }
+
+        /// <summary>Pure helper classifying a room slot's display status badge.</summary>
+        public static string ComputeRoomStatus(bool isPrivate, bool matchEnded, int occupancy, int maxPlayers, bool hasLevel)
+        {
+            if (matchEnded) return "ENDED";
+            if (occupancy <= 0 && !hasLevel && !isPrivate) return "IDLE";
+            if (maxPlayers > 0 && occupancy >= maxPlayers) return "FULL";
+            if (isPrivate) return "PRIVATE";
+            return "PUBLIC";
+        }
+
+        /// <summary>
+        /// Produces a read-only point-in-time telemetry snapshot for the loopback-only Editor Server Monitor.
+        /// Call strictly on the Unity main thread on a low cadence (e.g., 1–2 Hz).
+        /// </summary>
+        public ServerTelemetrySnapshot BuildTelemetrySnapshot(int telemetryPort = 0)
+        {
+            int roomCount = _rooms != null ? _rooms.Length : 0;
+            var roomSnapshots = new RoomTelemetrySnapshot[roomCount];
+            int totalConnected = 0;
+            int totalPending = 0;
+
+            for (int i = 0; i < roomCount; i++)
+            {
+                RoomSlot slot = _rooms[i];
+                ulong[] clientIds = CopyUlongSet(slot.ClientIds);
+                ulong[] pendingIds = CopyUlongSet(slot.PendingClientIds);
+                totalConnected += clientIds.Length;
+                totalPending += pendingIds.Length;
+
+                int occupancy = clientIds.Length + pendingIds.Length;
+                bool hasLevel = slot.LevelNetworkObject != null;
+
+                roomSnapshots[i] = new RoomTelemetrySnapshot
+                {
+                    roomId = slot.RoomId,
+                    status = ComputeRoomStatus(slot.IsPrivate, slot.MatchEnded, occupancy, maxPlayersPerRoom, hasLevel),
+                    roomCode = slot.RoomCode ?? string.Empty,
+                    isPrivate = slot.IsPrivate,
+                    matchEnded = slot.MatchEnded,
+                    worldOriginX = slot.RoomId * roomSpacingX,
+                    maxPlayers = maxPlayersPerRoom,
+                    spawnedObjectCount = slot.SpawnedObjects.Count,
+                    hasLevel = hasLevel,
+                    clientIds = clientIds,
+                    pendingClientIds = pendingIds
+                };
+            }
+
+            bool listening = IsServerListening();
+            float uptime = _serverStarted ? Mathf.Max(0f, Time.realtimeSinceStartup - _serverStartRealtime) : 0f;
+
+            return new ServerTelemetrySnapshot
+            {
+                schemaVersion = "1.0",
+                capturedAtUtc = DateTime.UtcNow.ToString("o"),
+                isListening = listening,
+                uptimeSeconds = uptime,
+                currentFps = _lastMeasuredFps,
+                targetFrameRate = serverTargetFrameRate,
+                activeRoomCount = ActiveRoomCount,
+                maxRooms = roomCount,
+                maxPlayersPerRoom = maxPlayersPerRoom,
+                totalConnectedClients = totalConnected,
+                totalPendingClients = totalPending,
+                managedMemoryMb = GC.GetTotalMemory(false) / (1024f * 1024f),
+                listeningEndpoint = FormatListeningEndpoint(),
+                telemetryPort = telemetryPort,
+                rooms = roomSnapshots,
+                recentEvents = _eventLog.ToArray()
+            };
+        }
+
+        private string FormatListeningEndpoint()
+        {
+            if (configLoader == null)
+            {
+                return "ws://127.0.0.1:7777/";
+            }
+
+            NetworkConfigLoader.ResolvedEndpoint ep = configLoader.CurrentEndpoint;
+            string host = string.IsNullOrWhiteSpace(ep.listenAddress) ? "127.0.0.1" : ep.listenAddress;
+            ushort port = ep.port > 0 ? ep.port : (ushort)7777;
+            string path = string.IsNullOrWhiteSpace(ep.webSocketPath) ? "/" : ep.webSocketPath;
+            string scheme = ep.useWebSockets ? (ep.useEncryption ? "wss" : "ws") : "udp";
+            return $"{scheme}://{host}:{port}{path}";
+        }
+
+        private static ulong[] CopyUlongSet(HashSet<ulong> source)
+        {
+            if (source == null || source.Count == 0)
+            {
+                return Array.Empty<ulong>();
+            }
+
+            var arr = new ulong[source.Count];
+            source.CopyTo(arr);
+            return arr;
         }
 
         private bool IsServerListening()
