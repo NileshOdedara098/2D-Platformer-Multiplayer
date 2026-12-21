@@ -149,10 +149,15 @@ namespace Platformer.Movement
             Vector2 moveY = Vector2.up * deltaPosition.y;
             float distY = moveY.magnitude;
 
+            // When resting on ground/walls, ensure downward cast checks at least the standing-probe
+            // distance so minor contact-offset rounding never causes 1-tick grounded flicker.
             if (distY > minMove)
             {
                 Vector2 dirY = deltaPosition.y >= 0f ? Vector2.up : Vector2.down;
-                int count = CastShape(body, hasBox, pos + boxCenterOffset, castSize, dirY, contactFilter, hitBuffer, distY + skin);
+                float castDistY = (wasGrounded && dirY.y < 0f)
+                    ? Mathf.Max(distY + skin, skin * 2.5f)
+                    : (distY + skin);
+                int count = CastShape(body, hasBox, pos + boxCenterOffset, castSize, dirY, contactFilter, hitBuffer, castDistY);
                 float allowedDist = distY;
                 bool blockedByCeiling = false;
 
@@ -317,6 +322,10 @@ namespace Platformer.Movement
         {
             int count = selfCollider.Overlap(contactFilter, OverlapBuffer);
             Vector2 correction = Vector2.zero;
+            // Collider2D.Distance() reports overlap between expanded Box2D contact-offset skins
+            // (defaultContactOffset on BOTH colliders). Ignore resting skin contact so flat-ground
+            // idle states never get bounced upward and lose grounding every other tick.
+            float skinAllowance = Physics2D.defaultContactOffset * 2f;
 
             for (int i = 0; i < count; i++)
             {
@@ -325,17 +334,35 @@ namespace Platformer.Movement
                     continue;
 
                 ColliderDistance2D dist = selfCollider.Distance(other);
-                if (dist.isOverlapped)
-                {
-                    // pointB (on other) - pointA (on self) unambiguously resolves the overlap outward.
-                    correction += dist.pointB - dist.pointA;
-                }
+                correction += ComputeDepenetrationOffset(in dist, skinAllowance);
             }
 
             if (correction.sqrMagnitude > maxPush * maxPush)
                 correction = correction.normalized * maxPush;
 
             return currentPos + correction;
+        }
+
+        /// <summary>
+        /// Computes the outward push needed to resolve a true geometric overlap while ignoring
+        /// Box2D's combined contact-offset skin margin.
+        /// </summary>
+        public static Vector2 ComputeDepenetrationOffset(in ColliderDistance2D dist, float skinAllowance)
+        {
+            if (!dist.isOverlapped)
+                return Vector2.zero;
+
+            float truePenetration = -dist.distance - Mathf.Max(0f, skinAllowance);
+            if (truePenetration <= 0f)
+                return Vector2.zero;
+
+            // pointB (on other) - pointA (on self) points outward from the overlapping collider.
+            Vector2 delta = dist.pointB - dist.pointA;
+            float deltaLen = delta.magnitude;
+            if (deltaLen <= 0.00001f)
+                return Vector2.zero;
+
+            return delta * (truePenetration / deltaLen);
         }
     }
 }

@@ -1,4 +1,4 @@
-﻿using Platformer.Core;
+using Platformer.Core;
 using Platformer.Gameplay;
 using Platformer.Model;
 using Platformer.Movement;
@@ -175,6 +175,10 @@ namespace Platformer.Mechanics
         {
             if (!IsOwner || body == null)
                 return;
+
+            // Guard against external components (e.g. NGO) switching the owner body back to Dynamic.
+            if (body.bodyType != RigidbodyType2D.Kinematic)
+                body.bodyType = RigidbodyType2D.Kinematic;
 
             ResolveActiveConfig();
 
@@ -371,6 +375,9 @@ namespace Platformer.Mechanics
 
             if (IsOwner)
             {
+                if (body != null && body.bodyType != RigidbodyType2D.Kinematic)
+                    body.bodyType = RigidbodyType2D.Kinematic;
+
                 if (IsLocalPlayer && MatchMakerManager.Instance != null && MatchMakerManager.Instance.m_PlayerControls != null)
                 {
                     MatchMakerManager.Instance.m_PlayerControls.SetActive(true);

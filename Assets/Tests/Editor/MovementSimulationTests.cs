@@ -217,5 +217,33 @@ namespace Game2DPlatformerMultiplayer.Tests.EditMode
             Assert.IsFalse(config.CanReachPoint(Vector2.zero, new Vector2(0f, maxHeight + 0.5f), FixedDt));
             Assert.AreEqual(0f, config.GetMaxJumpDistanceForElevation(maxHeight + 0.5f, FixedDt));
         }
+
+        [Test]
+        public void ComputeDepenetrationOffset_IgnoresContactOffsetSkin_AndResolvesOnlyTrueOverlap()
+        {
+            const float skinAllowance = 0.02f;
+
+            // Resting contact-offset phantom overlap (raw gap +0.005, dist -0.015) -> must NOT push up.
+            var resting = new ColliderDistance2D
+            {
+                isValid = true,
+                distance = -0.015f,
+                pointA = new Vector2(0f, -0.605f),
+                pointB = new Vector2(0f, -0.590f),
+            };
+            Assert.AreEqual(Vector2.zero, CollisionSweep2D.ComputeDepenetrationOffset(in resting, skinAllowance));
+
+            // True geometric overlap of 0.015 (dist = -0.035) -> must push out by exactly 0.015 (not 0.035).
+            var trueOverlap = new ColliderDistance2D
+            {
+                isValid = true,
+                distance = -0.035f,
+                pointA = new Vector2(0f, -0.625f),
+                pointB = new Vector2(0f, -0.590f),
+            };
+            Vector2 offset = CollisionSweep2D.ComputeDepenetrationOffset(in trueOverlap, skinAllowance);
+            Assert.AreEqual(0f, offset.x, 0.0001f);
+            Assert.AreEqual(0.015f, offset.y, 0.0001f);
+        }
     }
 }
