@@ -1,0 +1,9 @@
+{
+  "serverUrl": "play.your-domain.example",
+  "port": 443,
+  "serverListenAddress": "0.0.0.0",
+  "serverListenPort": 7777,
+  "webSocketPath": "/",
+  "useWebSockets": true,
+  "useEncryption": true
+}
