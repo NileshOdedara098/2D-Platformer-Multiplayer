@@ -5,10 +5,10 @@
   <Project Path="Unity.PlasticSCM.Editor.csproj" />
   <Project Path="Unity.NetCode.Editor.csproj" />
   <Project Path="Unity.Services.Core.Internal.csproj" />
-  <Project Path="Unity.Services.Authentication.PlayerAccounts.csproj" />
+  <Project Path="Unity.Pipeline.Attributes.csproj" />
   <Project Path="Unity.Multiplayer.Tools.NetStatsMonitor.Configuration.csproj" />
   <Project Path="Unity.ShaderGraph.Editor.csproj" />
-  <Project Path="Unity.Pipeline.Attributes.csproj" />
+  <Project Path="Unity.Services.Authentication.PlayerAccounts.csproj" />
   <Project Path="Unity.ScriptableBuildPipeline.Editor.csproj" />
   <Project Path="Unity.Cinemachine.Editor.csproj" />
   <Project Path="Unity.2D.Psdimporter.Editor.csproj" />
@@ -53,8 +53,8 @@
   <Project Path="Unity.Services.Deployment.Core.csproj" />
   <Project Path="unity-websocket-sharp.csproj" />
   <Project Path="Unity.Services.Multiplayer.csproj" />
-  <Project Path="Unity.Services.Authentication.csproj" />
   <Project Path="Unity.Pipeline.Editor.csproj" />
+  <Project Path="Unity.Services.Authentication.csproj" />
   <Project Path="Unity.Services.Multiplayer.Editor.Shared.csproj" />
   <Project Path="Assembly-CSharp.csproj" />
   <Project Path="Unity.VisualScripting.Flow.csproj" />
@@ -266,9 +266,9 @@
   <Project Path="Unity.InputSystem.Player.csproj" />
   <Project Path="Unity.Multiplayer.Tools.NetStats.Player.csproj" />
   <Project Path="Unity.Services.Core.Internal.Player.csproj" />
-  <Project Path="Unity.Services.Authentication.PlayerAccounts.Player.csproj" />
-  <Project Path="Unity.Multiplayer.Tools.NetStatsMonitor.Configuration.Player.csproj" />
   <Project Path="Unity.Pipeline.Attributes.Player.csproj" />
+  <Project Path="Unity.Multiplayer.Tools.NetStatsMonitor.Configuration.Player.csproj" />
+  <Project Path="Unity.Services.Authentication.PlayerAccounts.Player.csproj" />
   <Project Path="Unity.RenderPipelines.Universal.2D.Runtime.Player.csproj" />
   <Project Path="Unity.RenderPipelines.Universal.Runtime.Player.csproj" />
   <Project Path="Unity.Purchasing.PaymentProviderService.Player.csproj" />
