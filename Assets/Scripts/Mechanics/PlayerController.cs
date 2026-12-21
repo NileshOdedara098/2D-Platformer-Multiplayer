@@ -1,4 +1,4 @@
-using Platformer.Core;
+﻿using Platformer.Core;
 using Platformer.Gameplay;
 using Platformer.Model;
 using Platformer.Movement;
@@ -52,6 +52,7 @@ namespace Platformer.Mechanics
         public Animator animator;
 
         SpriteRenderer spriteRenderer;
+        OwnerNetworkAnimator ownerNetworkAnimator;
         readonly PlatformerModel model = Simulation.GetModel<PlatformerModel>();
 
         public Bounds Bounds => collider2d != null ? collider2d.bounds : new Bounds(transform.position, Vector3.zero);
@@ -95,6 +96,7 @@ namespace Platformer.Mechanics
             collider2d = GetComponent<Collider2D>();
             spriteRenderer = GetComponent<SpriteRenderer>();
             animator = GetComponent<Animator>();
+            ownerNetworkAnimator = GetComponent<OwnerNetworkAnimator>();
 
             ResolveActiveConfig();
 
@@ -300,7 +302,7 @@ namespace Platformer.Mechanics
                     spriteRenderer.flipX = true;
             }
 
-            if (animator != null)
+            if (animator != null && (IsOwner || ownerNetworkAnimator == null))
             {
                 bool isGroundedVis = IsOwner ? movementState.isGrounded : grounded.Value;
                 float speedVis = IsOwner
@@ -426,13 +428,14 @@ namespace Platformer.Mechanics
 
         public void On_velocityX_StateChanged(float previous, float current)
         {
-            if (animator != null)
+            // OwnerNetworkAnimator is the single writer for remote Animator parameters.
+            if (animator != null && ownerNetworkAnimator == null)
                 animator.SetFloat("velocityX", current);
         }
 
         public void On_grounded_StateChanged(bool previous, bool current)
         {
-            if (animator != null)
+            if (animator != null && ownerNetworkAnimator == null)
                 animator.SetBool("grounded", current);
         }
 
