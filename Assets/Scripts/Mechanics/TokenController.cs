@@ -1,13 +1,12 @@
+using Unity.Netcode;
 using UnityEngine;
 
 namespace Platformer.Mechanics
 {
     /// <summary>
-    /// This class animates all token instances in a scene.
-    /// This allows a single update call to animate hundreds of sprite 
-    /// animations.
-    /// If the tokens property is empty, it will automatically find and load 
-    /// all token instances in the scene at runtime.
+    /// Animates all token instances in a single batched loop.
+    /// Synchronizes idle spin frames via NetworkManager.ServerTime when online
+    /// so every player sees coins shimmer in exact lockstep.
     /// </summary>
     public class TokenController : MonoBehaviour
     {
@@ -54,33 +53,45 @@ namespace Platformer.Mechanics
 
         void Update()
         {
-            if (tokens == null || tokens.Length == 0) return;
-            //if it's time for the next frame...
-            if (Time.time - nextFrameTime > (1f / frameRate))
+            if (tokens == null || tokens.Length == 0 || frameRate <= 0.01f) return;
+
+            bool useServerClock = NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
+            double now = useServerClock ? NetworkManager.Singleton.ServerTime.Time : Time.time;
+
+            if (Time.time - nextFrameTime >= (1f / frameRate))
             {
-                //update all tokens with the next animation frame.
+                int syncedIdleFrame = Mathf.FloorToInt((float)(now * frameRate));
                 for (var i = 0; i < tokens.Length; i++)
                 {
                     var token = tokens[i];
-                    //if token is null, it has been disabled and is no longer animated.
-                    if (token != null && token._renderer != null && token.sprites != null && token.sprites.Length > 0)
+                    if (token == null || token._renderer == null || token.sprites == null || token.sprites.Length == 0)
+                        continue;
+
+                    if (token.collected)
                     {
-                        token._renderer.sprite = token.sprites[token.frame];
-                        if (token.collected && token.frame == token.sprites.Length - 1)
+                        int f = Mathf.Clamp(token.frame, 0, token.sprites.Length - 1);
+                        token._renderer.sprite = token.sprites[f];
+                        if (f >= token.sprites.Length - 1)
                         {
                             token.gameObject.SetActive(false);
                             tokens[i] = null;
                         }
                         else
                         {
-                            token.frame = (token.frame + 1) % token.sprites.Length;
+                            token.frame = f + 1;
                         }
                     }
+                    else
+                    {
+                        int f = useServerClock
+                            ? Mathf.Abs(syncedIdleFrame) % token.sprites.Length
+                            : token.frame % token.sprites.Length;
+                        token.frame = (f + 1) % token.sprites.Length;
+                        token._renderer.sprite = token.sprites[f];
+                    }
                 }
-                //calculate the time of the next frame.
-                nextFrameTime += 1f / frameRate;
+                nextFrameTime = Time.time;
             }
         }
-
     }
 }
