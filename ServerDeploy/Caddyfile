@@ -1,0 +1,28 @@
+# Caddy reverse proxy for Unity 6.7 Headless Dedicated Server (WSS -> WS)
+# Set GAME_DOMAIN via vm-bootstrap.sh (e.g., yourgame.duckdns.org)
+{$GAME_DOMAIN} {
+    encode zstd gzip
+
+    reverse_proxy 127.0.0.1:7777 {
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-For {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+        header_up Connection {>Connection}
+        header_up Upgrade {>Upgrade}
+
+        transport http {
+            read_timeout 0
+            write_timeout 0
+        }
+    }
+
+    log {
+        output file /var/log/caddy/gameserver.log {
+            roll_size 10mb
+            roll_keep 5
+            roll_keep_for 720h
+        }
+        format json
+    }
+}

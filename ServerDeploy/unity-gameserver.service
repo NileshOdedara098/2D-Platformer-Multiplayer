@@ -1,0 +1,42 @@
+[Unit]
+Description=Unity 6.7 Headless 10-Room Game Server
+After=network.target caddy.service
+Wants=caddy.service
+
+[Service]
+Type=simple
+User=ubuntu
+Group=ubuntu
+WorkingDirectory=/home/ubuntu/game-server
+
+# Bind to loopback behind Caddy TLS reverse proxy (matches NetworkConfigLoader)
+Environment="SERVER_LISTEN_ADDRESS=127.0.0.1"
+Environment="SERVER_PORT=7777"
+Environment="USE_WEBSOCKETS=true"
+Environment="USE_ENCRYPTION=false"
+
+# Default matches BuildAutomationTool.DefaultLinuxServerOutputPath (Builds/LinuxServer/GameServer.x86_64).
+# For ARM64 VMs (e.g., Oracle Cloud Ampere A1), swap to:
+# ExecStart=/home/ubuntu/game-server/server.arm64 -batchmode -nographics -logFile /home/ubuntu/game-server/server.log
+ExecStart=/home/ubuntu/game-server/GameServer.x86_64 -batchmode -nographics -logFile /home/ubuntu/game-server/server.log
+
+Restart=always
+RestartSec=5
+KillSignal=SIGINT
+TimeoutStopSec=30
+
+# Process & filesystem hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/home/ubuntu/game-server
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
