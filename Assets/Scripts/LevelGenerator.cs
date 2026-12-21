@@ -84,6 +84,8 @@ public class LevelGenerator : NetworkBehaviour
     // Network variables
     public NetworkVariable<int> levelSeed = new NetworkVariable<int>();
     public readonly NetworkList<int> collectedTokenIndices = new NetworkList<int>();
+    public readonly NetworkVariable<int> totalEnemiesDefeated = new NetworkVariable<int>(
+        0, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
     public bool levelGenerated = false;
 
     // Runtime state for the 6-pass pipeline
@@ -148,6 +150,7 @@ public class LevelGenerator : NetworkBehaviour
         if (IsServer)
         {
             collectedTokenIndices.Clear();
+            totalEnemiesDefeated.Value = 0;
             var seedRng = new System.Random((int)System.DateTime.Now.Ticks);
             int seed = seedRng.Next();
             GenerateLevel(seed);
@@ -1580,6 +1583,23 @@ public class LevelGenerator : NetworkBehaviour
 
             if (isServerLive)
             {
+                if (gameObject.scene.IsValid() && go.scene != gameObject.scene)
+                {
+                    UnityEngine.SceneManagement.SceneManager.MoveGameObjectToScene(go, gameObject.scene);
+                }
+                if (enemy != null)
+                {
+                    enemy.onDefeatedServerCallback = () =>
+                    {
+                        if (IsServer) totalEnemiesDefeated.Value++;
+                    };
+                }
+                if (NetworkManager.Singleton.NetworkConfig != null &&
+                    NetworkManager.Singleton.NetworkConfig.Prefabs != null &&
+                    !NetworkManager.Singleton.NetworkConfig.Prefabs.Contains(prefab))
+                {
+                    Debug.LogError($"[LevelGenerator] Enemy prefab '{prefab.name}' is NOT registered in NetworkManager.NetworkConfig.Prefabs! Clients will not see spawned enemies.");
+                }
                 var netObj = go.GetComponent<NetworkObject>();
                 if (netObj != null) netObj.Spawn();
             }
@@ -1980,6 +2000,7 @@ public class LevelGenerator : NetworkBehaviour
         if (IsNetworkServerListening())
         {
             collectedTokenIndices.Clear();
+            totalEnemiesDefeated.Value = 0;
         }
 
         // Destroy generated prefab props cleanly in both EditMode and PlayMode

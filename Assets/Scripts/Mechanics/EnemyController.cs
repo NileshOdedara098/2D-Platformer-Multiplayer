@@ -1,4 +1,5 @@
-﻿using Platformer.Gameplay;
+﻿using System.Collections;
+using Platformer.Gameplay;
 using Unity.Netcode;
 using UnityEngine;
 using static Platformer.Core.Simulation;
@@ -6,8 +7,8 @@ using static Platformer.Core.Simulation;
 namespace Platformer.Mechanics
 {
     /// <summary>
-    /// Networked static or patrolling enemy with deterministic ServerTime-driven patrol motion
-    /// and server-authoritative stomp/death synchronization across all clients.
+    /// Networked static or patrolling enemy with deterministic ServerTime-driven patrol motion,
+    /// synced facing/animator state, and server-authoritative death animation + despawn across all clients.
     /// Safe to use in offline scenes (falls back cleanly when not spawned by NetworkManager).
     /// </summary>
     [RequireComponent(typeof(Collider2D))]
@@ -16,6 +17,11 @@ namespace Platformer.Mechanics
         [Header("Legacy Offline Patrol")]
         public PatrolPath path;
         public AudioClip ouch;
+
+        [Header("Death Feedback")]
+        [Min(0.1f)]
+        [Tooltip("Seconds to play squash/fade/death clip before despawning the enemy across all clients.")]
+        public float deathDespawnDelay = 0.45f;
 
         [Header("Preview / Offline Config")]
         [SerializeField] private bool offlineIsPatrolling;
@@ -35,6 +41,9 @@ namespace Platformer.Mechanics
         public readonly NetworkVariable<bool> netIsDead = new(
             false, NetworkVariableReadPermission.Everyone, NetworkVariableWritePermission.Server);
 
+        /// <summary>Optional server-side callback fired once when this enemy is defeated.</summary>
+        public System.Action onDefeatedServerCallback;
+
         internal PatrolPath.Mover mover;
         internal AnimationController control;
         internal Collider2D _collider;
@@ -42,7 +51,14 @@ namespace Platformer.Mechanics
         private SpriteRenderer spriteRenderer;
         private Animator animator;
         private bool localDead;
+        private bool deathRoutineStarted;
         private Vector2 lastPos;
+        private Vector3 initialScale;
+        private Color initialColor = Color.white;
+
+        private static readonly int AnimVelocityX = Animator.StringToHash("velocityX");
+        private static readonly int AnimGrounded = Animator.StringToHash("grounded");
+        private static readonly int AnimDeath = Animator.StringToHash("death");
 
         public Bounds Bounds => _collider != null ? _collider.bounds : new Bounds(transform.position, Vector3.one * 0.5f);
         public bool IsDead => IsSpawned ? netIsDead.Value : localDead;
@@ -58,11 +74,17 @@ namespace Platformer.Mechanics
             spriteRenderer = GetComponent<SpriteRenderer>();
             animator = GetComponent<Animator>();
             lastPos = transform.position;
+            initialScale = transform.localScale;
+            if (spriteRenderer != null) initialColor = spriteRenderer.color;
         }
 
         public override void OnNetworkSpawn()
         {
             netIsDead.OnValueChanged += OnDeadChanged;
+            netIsPatrolling.OnValueChanged += OnPatrolConfigChangedBool;
+            netPatrolStart.OnValueChanged += OnPatrolConfigChangedVec2;
+            netPatrolEnd.OnValueChanged += OnPatrolConfigChangedVec2;
+            netPatrolSpeed.OnValueChanged += OnPatrolConfigChangedFloat;
 
             if (IsServer)
             {
@@ -74,14 +96,14 @@ namespace Platformer.Mechanics
 
             if (control != null)
             {
-                // Networked deterministic patrol drives transform directly so AnimationController
-                // does not fight ServerTime positioning.
+                // Deterministic ServerTime patrol drives transform directly so AnimationController
+                // does not fight synced positioning.
                 control.enabled = false;
             }
 
             if (netIsDead.Value)
             {
-                ApplyDeathVisuals(playSound: false);
+                BeginDeathSequence(playSound: false);
             }
             else
             {
@@ -92,8 +114,16 @@ namespace Platformer.Mechanics
         public override void OnNetworkDespawn()
         {
             netIsDead.OnValueChanged -= OnDeadChanged;
+            netIsPatrolling.OnValueChanged -= OnPatrolConfigChangedBool;
+            netPatrolStart.OnValueChanged -= OnPatrolConfigChangedVec2;
+            netPatrolEnd.OnValueChanged -= OnPatrolConfigChangedVec2;
+            netPatrolSpeed.OnValueChanged -= OnPatrolConfigChangedFloat;
             base.OnNetworkDespawn();
         }
+
+        private void OnPatrolConfigChangedBool(bool _, bool __) => UpdateDeterministicPatrol(GetSyncedTime());
+        private void OnPatrolConfigChangedVec2(Vector2 _, Vector2 __) => UpdateDeterministicPatrol(GetSyncedTime());
+        private void OnPatrolConfigChangedFloat(float _, float __) => UpdateDeterministicPatrol(GetSyncedTime());
 
         /// <summary>
         /// Configures patrol parameters before calling NetworkObject.Spawn() (server) or in EditMode previews.
@@ -119,6 +149,7 @@ namespace Platformer.Mechanics
             }
             transform.position = new Vector3(startWorld.x, startWorld.y, transform.position.z);
             lastPos = startWorld;
+            UpdateDeterministicPatrol(GetSyncedTime());
         }
 
         void OnTriggerEnter2D(Collider2D other)
@@ -135,6 +166,7 @@ namespace Platformer.Mechanics
         {
             if (IsDead || player == null) return;
             if (player.IsSpawned && !player.IsLocalPlayer) return;
+            if (player.IsDead || player.IsInvulnerable) return;
 
             var ev = Schedule<PlayerEnemyCollision>();
             ev.player = player;
@@ -142,7 +174,7 @@ namespace Platformer.Mechanics
         }
 
         /// <summary>
-        /// Triggers death locally (offline) or requests server-authoritative kill sync (online).
+        /// Triggers death locally (offline) or requests server-authoritative kill + despawn sync (online).
         /// </summary>
         public void RequestKill()
         {
@@ -151,53 +183,92 @@ namespace Platformer.Mechanics
             if (IsSpawned)
             {
                 if (IsServer)
-                    netIsDead.Value = true;
+                    KillOnServer();
                 else
                     RequestKillServerRpc();
             }
             else
             {
-                localDead = true;
-                ApplyDeathVisuals(playSound: true);
+                BeginDeathSequence(playSound: true);
             }
         }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
         private void RequestKillServerRpc()
         {
-            if (!netIsDead.Value)
-            {
-                netIsDead.Value = true;
-            }
+            KillOnServer();
+        }
+
+        private void KillOnServer()
+        {
+            if (netIsDead.Value) return;
+            netIsDead.Value = true;
+            onDefeatedServerCallback?.Invoke();
         }
 
         private void OnDeadChanged(bool _, bool dead)
         {
             if (dead)
             {
-                ApplyDeathVisuals(playSound: true);
+                BeginDeathSequence(playSound: true);
             }
         }
 
-        private void ApplyDeathVisuals(bool playSound)
+        private void BeginDeathSequence(bool playSound)
         {
+            if (deathRoutineStarted) return;
+            deathRoutineStarted = true;
             localDead = true;
+
             if (_collider != null) _collider.enabled = false;
             if (control != null) control.enabled = false;
-
-            // Clear squash & fade visual cue for defeated enemy
-            Vector3 s = transform.localScale;
-            transform.localScale = new Vector3(s.x * 1.15f, s.y * 0.35f, s.z);
-            if (spriteRenderer != null)
+            if (animator != null)
             {
-                Color c = spriteRenderer.color;
-                c.a = 0.55f;
-                spriteRenderer.color = c;
+                animator.SetFloat(AnimVelocityX, 0f);
+                animator.SetTrigger(AnimDeath);
             }
-
             if (playSound && _audio != null && ouch != null)
             {
                 _audio.PlayOneShot(ouch);
+            }
+
+            StartCoroutine(DeathAnimateAndDespawn());
+        }
+
+        private IEnumerator DeathAnimateAndDespawn()
+        {
+            float duration = Mathf.Max(0.1f, deathDespawnDelay);
+            float elapsed = 0f;
+
+            while (elapsed < duration)
+            {
+                elapsed += Time.deltaTime;
+                float t = Mathf.Clamp01(elapsed / duration);
+
+                // Crisp squash & fade-out curve
+                float sx = Mathf.Lerp(1f, 1.25f, t);
+                float sy = Mathf.Lerp(1f, 0.2f, t);
+                transform.localScale = new Vector3(initialScale.x * sx, initialScale.y * sy, initialScale.z);
+
+                if (spriteRenderer != null)
+                {
+                    Color c = initialColor;
+                    c.a = Mathf.Lerp(initialColor.a, 0f, t);
+                    spriteRenderer.color = c;
+                }
+                yield return null;
+            }
+
+            if (IsSpawned)
+            {
+                if (IsServer && NetworkObject != null && NetworkObject.IsSpawned)
+                {
+                    NetworkObject.Despawn(destroy: true);
+                }
+            }
+            else if (Application.isPlaying)
+            {
+                Destroy(gameObject);
             }
         }
 
@@ -227,32 +298,47 @@ namespace Platformer.Mechanics
             {
                 if (animator != null)
                 {
-                    animator.SetBool("grounded", true);
-                    animator.SetFloat("velocityX", 0f);
+                    animator.SetBool(AnimGrounded, true);
+                    animator.SetFloat(AnimVelocityX, 0f);
                 }
                 return;
             }
 
             float dist = Vector2.Distance(start, end);
-            if (dist < 0.05f || speed <= 0.01f) return;
+            if (dist < 0.05f || speed <= 0.01f)
+            {
+                if (animator != null)
+                {
+                    animator.SetBool(AnimGrounded, true);
+                    animator.SetFloat(AnimVelocityX, 0f);
+                }
+                return;
+            }
 
-            float travelled = Mathf.PingPong((float)(time * speed), dist);
+            // Deterministic PingPong position + exact derivative direction from ServerTime.
+            float cycle = dist * 2f;
+            float phase = (float)((time * speed) % cycle);
+            if (phase < 0f) phase += cycle;
+
+            bool movingForward = phase <= dist;
+            float travelled = movingForward ? phase : (cycle - phase);
             float t = travelled / dist;
             Vector2 targetPos = Vector2.Lerp(start, end, t);
 
-            float dx = targetPos.x - lastPos.x;
             transform.position = new Vector3(targetPos.x, targetPos.y, transform.position.z);
             lastPos = targetPos;
 
-            if (spriteRenderer != null && Mathf.Abs(dx) > 0.0001f)
+            if (spriteRenderer != null)
             {
-                spriteRenderer.flipX = dx < 0f;
+                float dirX = movingForward ? (end.x - start.x) : (start.x - end.x);
+                if (Mathf.Abs(dirX) > 0.0001f)
+                    spriteRenderer.flipX = dirX < 0f;
             }
 
             if (animator != null)
             {
-                animator.SetBool("grounded", true);
-                animator.SetFloat("velocityX", Mathf.Clamp01(speed / 2f));
+                animator.SetBool(AnimGrounded, true);
+                animator.SetFloat(AnimVelocityX, Mathf.Clamp01(speed / 1.6f));
             }
         }
 
