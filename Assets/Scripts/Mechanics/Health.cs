@@ -52,6 +52,14 @@ namespace Platformer.Mechanics
             while (currentHP > 0) Decrement();
         }
 
+        /// <summary>
+        /// Restores HP back to maxHP (e.g., on player respawn).
+        /// </summary>
+        public void ResetHealth()
+        {
+            currentHP = maxHP;
+        }
+
         void Awake()
         {
             currentHP = maxHP;

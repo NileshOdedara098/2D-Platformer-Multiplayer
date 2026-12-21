@@ -429,8 +429,16 @@ namespace Platformer.Mechanics
                 animator.SetBool("grounded", current);
         }
 
+        private bool isDead;
+        private float invulnerableUntil;
+
+        public bool IsDead => isDead;
+        public bool IsInvulnerable => Time.time < invulnerableUntil;
+
         public void HandleDeath()
         {
+            if (isDead) return;
+            isDead = true;
             SetControlEnabled(false);
             HandleDeathEffects();
             StartCoroutine(RespawnAfterDelay(2f));
@@ -463,6 +471,12 @@ namespace Platformer.Mechanics
 
         private void Respawn()
         {
+            isDead = false;
+            invulnerableUntil = Time.time + 0.75f;
+            if (health != null)
+            {
+                health.ResetHealth();
+            }
             if (GameController.Instance != null && GameController.Instance.model.spawnPoint != null)
             {
                 Teleport(GameController.Instance.model.spawnPoint.transform.position);

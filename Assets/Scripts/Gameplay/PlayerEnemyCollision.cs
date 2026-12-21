@@ -20,7 +20,7 @@ namespace Platformer.Gameplay
 
         public override void Execute()
         {
-            if (enemy == null || player == null || enemy.IsDead) return;
+            if (enemy == null || player == null || enemy.IsDead || player.IsDead || player.IsInvulnerable) return;
             if (player.IsSpawned && !player.IsLocalPlayer) return;
 
             // Responsive stomp detection: player approaching from above enemy center while descending.
