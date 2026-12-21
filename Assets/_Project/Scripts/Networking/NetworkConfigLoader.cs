@@ -406,16 +406,13 @@ namespace Platformer.Networking
             transport.UseWebSockets = endpoint.useWebSockets;
             transport.UseEncryption = endpoint.useEncryption;
 
-            var connectionData = transport.ConnectionData;
-            connectionData.WebSocketPath = endpoint.webSocketPath;
-
             if (isServer)
             {
                 string bindIp = string.IsNullOrWhiteSpace(endpoint.listenAddress) ? "0.0.0.0" : endpoint.listenAddress;
-                connectionData.Address = "127.0.0.1";
-                connectionData.Port = endpoint.port;
-                connectionData.ServerListenAddress = bindIp;
-                transport.ConnectionData = connectionData;
+                transport.SetConnectionData(true, "127.0.0.1", endpoint.port, bindIp);
+                var serverConnectionData = transport.ConnectionData;
+                serverConnectionData.WebSocketPath = endpoint.webSocketPath;
+                transport.ConnectionData = serverConnectionData;
 
                 // Optional direct TLS termination (when not fronted by Nginx/Caddy/Cloudflare TLS proxy).
                 if (endpoint.useEncryption)
@@ -441,9 +438,10 @@ namespace Platformer.Networking
                 return false;
             }
 
-            connectionData.Address = endpoint.host;
-            connectionData.Port = endpoint.port;
-            transport.ConnectionData = connectionData;
+            transport.SetConnectionData(true, endpoint.host, endpoint.port);
+            var clientConnectionData = transport.ConnectionData;
+            clientConnectionData.WebSocketPath = endpoint.webSocketPath;
+            transport.ConnectionData = clientConnectionData;
 
             if (endpoint.useEncryption)
             {
