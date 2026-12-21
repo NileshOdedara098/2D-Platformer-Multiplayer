@@ -80,3 +80,9 @@ crashlytics-build.properties
 # Auto-generated build metadata (contains local machine name and timestamp)
 /[Aa]ssets/[Ss]treamingAssets/build_info
 /[Aa]ssets/[Ss]treamingAssets/build_info.meta
+
+# Server deployment secrets & build artifacts
+ServerDeploy/.env
+ServerBuild/
+*.key
+*.pem
