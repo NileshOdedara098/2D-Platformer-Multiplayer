@@ -14,6 +14,7 @@ using Unity.Services.Relay;
 using Unity.Services.Relay.Models;
 using UnityEngine;
 using UnityEngine.EventSystems;
+using UnityEngine.InputSystem;
 using UnityEngine.InputSystem.UI;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
@@ -88,12 +89,11 @@ public class MatchMakerManager : MonoBehaviour
         m_ConnectionAttempts = 0;
         m_FailedConnections = 0;
 
-        // Debug panel
-#if UNITY_EDITOR
-        m_DebugPanel.gameObject.SetActive(true);
-#else
-        m_DebugPanel.gameObject.SetActive(false);
-#endif
+        // Debug panel (hidden by default so gameplay is unobstructed; toggle with backtick ` in Editor).
+        if (m_DebugPanel != null)
+        {
+            m_DebugPanel.gameObject.SetActive(false);
+        }
 
         // Event system setup
         if (!FindAnyObjectByType<EventSystem>())
@@ -164,10 +164,10 @@ public class MatchMakerManager : MonoBehaviour
     void Update()
     {
 #if UNITY_EDITOR
-        // Toggle debug panel with backtick
-        if (Input.GetKeyDown(KeyCode.BackQuote))
+        // Toggle debug panel with backtick (`) using Input System.
+        if (m_DebugPanel != null && Keyboard.current != null && Keyboard.current.backquoteKey.wasPressedThisFrame)
         {
-            //m_DebugPanel.SetActive(!m_DebugPanel.activeSelf);
+            m_DebugPanel.gameObject.SetActive(!m_DebugPanel.gameObject.activeSelf);
         }
 #endif
     }
