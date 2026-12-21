@@ -245,5 +245,19 @@ namespace Game2DPlatformerMultiplayer.Tests.EditMode
             Assert.AreEqual(0f, offset.x, 0.0001f);
             Assert.AreEqual(0.015f, offset.y, 0.0001f);
         }
+
+        [Test]
+        public void ColorBasedOnOwnerId_ProducesBrightDistinctColors()
+        {
+            var seen = new HashSet<Color>();
+            for (ulong id = 0; id < 8; id++)
+            {
+                Color c = ColorBasedOnOwnerId.GetColorForOwner(id);
+                Color.RGBToHSV(c, out _, out float s, out float v);
+                Assert.GreaterOrEqual(v, 0.8f, $"Owner {id} color is too dark: {c}");
+                Assert.GreaterOrEqual(s, 0.4f, $"Owner {id} color lacks contrast: {c}");
+                Assert.IsTrue(seen.Add(c), $"Duplicate color for owner {id}: {c}");
+            }
+        }
     }
 }
