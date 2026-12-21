@@ -3,6 +3,7 @@ using Platformer.Generation;
 using Platformer.Mechanics;
 using Platformer.Movement;
 using Platformer.View;
+using Unity.Cinemachine;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.Tilemaps;
@@ -96,6 +97,8 @@ public class LevelGenerator : NetworkBehaviour
     private readonly List<TokenInstance> spawnedTokens = new();
     private readonly List<EnemyController> spawnedEnemies = new();
     private readonly List<Vector2Int> plannedEnemySpans = new();
+    private const string StartBoundaryWallName = "StartBoundaryWallCollider";
+    private BoxCollider2D startBoundaryWallCollider;
     private ReachabilityReport lastVerificationReport;
     private int totalPropsPlaced;
     private int totalParallaxPlaced;
@@ -1262,13 +1265,20 @@ public class LevelGenerator : NetworkBehaviour
             int pillarEndX = minX - 1;
             int pillarStartX = pillarEndX - (frame.pillarWidthCells - 1);
             int baseY = -styleProfile.terrainSkin.baseGroundDepth;
+            int pillarTopY = baseY + frame.pillarHeightCells;
             for (int x = pillarStartX; x <= pillarEndX; x++)
             {
-                for (int y = baseY; y < baseY + frame.pillarHeightCells; y++)
+                for (int y = baseY; y < pillarTopY; y++)
                 {
                     foregroundTilemap.SetTile(new Vector3Int(x, y, 0), frame.frameTile);
                 }
             }
+
+            UpdateStartBoundaryWallCollider(pillarStartX, pillarEndX, baseY, pillarTopY);
+        }
+        else
+        {
+            RemoveStartBoundaryWallCollider();
         }
 
         // High valley overhangs kept strictly above gameplay jump headroom
@@ -1298,6 +1308,96 @@ public class LevelGenerator : NetworkBehaviour
                 }
             }
         }
+    }
+
+    private void UpdateStartBoundaryWallCollider(int pillarStartX, int pillarEndX, int baseY, int pillarTopY)
+    {
+        if (foregroundTilemap == null) return;
+
+        Transform existing = transform.Find(StartBoundaryWallName);
+        GameObject wallGo;
+        if (existing != null)
+        {
+            wallGo = existing.gameObject;
+        }
+        else
+        {
+            wallGo = new GameObject(StartBoundaryWallName);
+            wallGo.transform.SetParent(transform, false);
+        }
+
+        wallGo.layer = groundTilemap != null ? groundTilemap.gameObject.layer : gameObject.layer;
+
+        startBoundaryWallCollider = wallGo.GetComponent<BoxCollider2D>();
+        if (startBoundaryWallCollider == null)
+        {
+            startBoundaryWallCollider = wallGo.AddComponent<BoxCollider2D>();
+        }
+
+        Vector3 minWorld = foregroundTilemap.CellToWorld(new Vector3Int(pillarStartX, baseY, 0));
+        Vector3 maxWorld = foregroundTilemap.CellToWorld(new Vector3Int(pillarEndX + 1, pillarTopY, 0));
+        Vector2 size = new Vector2(Mathf.Abs(maxWorld.x - minWorld.x), Mathf.Abs(maxWorld.y - minWorld.y));
+        Vector3 center = new Vector3((minWorld.x + maxWorld.x) * 0.5f, (minWorld.y + maxWorld.y) * 0.5f, 0f);
+
+        wallGo.transform.position = center;
+        startBoundaryWallCollider.isTrigger = false;
+        startBoundaryWallCollider.offset = Vector2.zero;
+        startBoundaryWallCollider.size = size;
+
+        if (Application.isPlaying)
+        {
+            ClampCameraConfinerToStartWall(Mathf.Min(minWorld.x, maxWorld.x));
+        }
+    }
+
+    private void ClampCameraConfinerToStartWall(float wallOuterLeftWorldX)
+    {
+        CinemachineCamera vcam = GameController.Instance != null ? GameController.Instance.model.virtualCamera : null;
+        if (vcam == null) return;
+
+        var confiner = vcam.GetComponent<CinemachineConfiner2D>();
+        if (confiner == null || !(confiner.BoundingShape2D is PolygonCollider2D poly)) return;
+
+        Transform polyTransform = poly.transform;
+        bool changed = false;
+        for (int p = 0; p < poly.pathCount; p++)
+        {
+            Vector2[] path = poly.GetPath(p);
+            bool pathChanged = false;
+            for (int i = 0; i < path.Length; i++)
+            {
+                Vector3 worldPt = polyTransform.TransformPoint(path[i]);
+                if (worldPt.x < wallOuterLeftWorldX)
+                {
+                    worldPt.x = wallOuterLeftWorldX;
+                    Vector3 localPt = polyTransform.InverseTransformPoint(worldPt);
+                    path[i] = new Vector2(localPt.x, localPt.y);
+                    pathChanged = true;
+                }
+            }
+            if (pathChanged)
+            {
+                poly.SetPath(p, path);
+                changed = true;
+            }
+        }
+
+        if (changed)
+        {
+            Physics2D.SyncTransforms();
+            confiner.InvalidateBoundingShapeCache();
+        }
+    }
+
+    private void RemoveStartBoundaryWallCollider()
+    {
+        Transform existing = transform.Find(StartBoundaryWallName);
+        if (existing != null)
+        {
+            if (Application.isPlaying) Destroy(existing.gameObject);
+            else DestroyImmediate(existing.gameObject);
+        }
+        startBoundaryWallCollider = null;
     }
 
     private void PlaceStyledTile(
@@ -1962,6 +2062,7 @@ public class LevelGenerator : NetworkBehaviour
         if (farBackgroundTilemap != null) farBackgroundTilemap.ClearAllTiles();
         if (foregroundTilemap != null) foregroundTilemap.ClearAllTiles();
         if (decorativeTilemap != null) decorativeTilemap.ClearAllTiles();
+        RemoveStartBoundaryWallCollider();
 
         groundTiles.Clear();
         terrainMap.Clear();
