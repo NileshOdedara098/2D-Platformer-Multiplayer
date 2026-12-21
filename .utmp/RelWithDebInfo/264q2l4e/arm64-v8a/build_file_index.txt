@@ -1,2 +1,0 @@
-D:\Work\GitProjects\2D-Platformer-Multiplayer\Library\Bee\Android\Prj\IL2CPP\Gradle\unityLibrary\src\main\cpp\CMakeLists.txt
-D:\Work\GitProjects\2D-Platformer-Multiplayer\Library\Bee\Android\Prj\IL2CPP\Gradle\unityLibrary\src\main\cpp\GameActivity\CMakeLists.txt

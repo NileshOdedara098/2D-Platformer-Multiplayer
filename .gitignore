@@ -70,3 +70,13 @@ crashlytics-build.properties
 # Temporary auto-generated Android Assets
 /[Aa]ssets/[Ss]treamingAssets/aa.meta
 /[Aa]ssets/[Ss]treamingAssets/aa/*
+
+# Local build caches, debug symbols, and generated IDE files
+/.utmp/
+/*_BurstDebugInformation_DoNotShip/
+/.vsconfig
+*.slnx
+
+# Auto-generated build metadata (contains local machine name and timestamp)
+/[Aa]ssets/[Ss]treamingAssets/build_info
+/[Aa]ssets/[Ss]treamingAssets/build_info.meta
