@@ -61,9 +61,37 @@ if (-not (Test-Path $ServerExe)) {
     exit 1
 }
 
-# 2. Verify cloudflared is installed
+# 2. Verify cloudflared is installed (refresh PATH and check standard Windows install paths if needed)
+$cloudflaredExe = $null
 $cloudflaredCmd = Get-Command cloudflared -ErrorAction SilentlyContinue
-if (-not $cloudflaredCmd) {
+if ($cloudflaredCmd) {
+    $cloudflaredExe = $cloudflaredCmd.Source
+} else {
+    $machinePath = [Environment]::GetEnvironmentVariable("Path", "Machine")
+    $userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+    if ($machinePath -or $userPath) {
+        $env:Path = "$machinePath;$userPath"
+        $cloudflaredCmd = Get-Command cloudflared -ErrorAction SilentlyContinue
+        if ($cloudflaredCmd) {
+            $cloudflaredExe = $cloudflaredCmd.Source
+        }
+    }
+}
+if (-not $cloudflaredExe) {
+    $fallbackPaths = @(
+        "C:\Program Files (x86)\cloudflared\cloudflared.exe",
+        "C:\Program Files\cloudflared\cloudflared.exe",
+        (Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Links\cloudflared.exe"),
+        (Join-Path $env:USERPROFILE "scoop\shims\cloudflared.exe")
+    )
+    foreach ($candidate in $fallbackPaths) {
+        if ($candidate -and (Test-Path $candidate)) {
+            $cloudflaredExe = $candidate
+            break
+        }
+    }
+}
+if (-not $cloudflaredExe) {
     Write-Host "[ERROR] 'cloudflared' was not found in PATH." -ForegroundColor Red
     Write-Host ""
     Write-Host "Install it on Windows with:" -ForegroundColor Yellow
@@ -159,7 +187,7 @@ try {
     # 5. Start Cloudflare Quick Tunnel
     Write-Host "[2/3] Starting Cloudflare Quick Tunnel (wss:// -> http://127.0.0.1:${Port}) ..." -ForegroundColor Green
     $tunnelErrPath = "$tunnelLogPath.err"
-    $tunnelProc = Start-Process -FilePath $cloudflaredCmd.Source `
+    $tunnelProc = Start-Process -FilePath $cloudflaredExe `
         -ArgumentList @("tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:$Port") `
         -RedirectStandardOutput $tunnelLogPath `
         -RedirectStandardError $tunnelErrPath `
