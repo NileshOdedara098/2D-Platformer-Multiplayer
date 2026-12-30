@@ -2,7 +2,7 @@
 
 A Unity `6000.7.0f1` multiplayer 2D platformer supporting WebGL browser play and a headless multi-room Dedicated Server (up to 10 concurrent 2–4 player rooms per server process). Built for level designers, artists, gameplay engineers, and DevOps maintaining the WebGL and server deployments.
 
-**Live WebGL Demo:** [https://nileshodedara098.github.io/2D-Platformer-Multiplayer/](https://nileshodedara098.github.io/2D-Platformer-Multiplayer/)
+https://github.com/user-attachments/assets/baf6e15c-8f8d-409f-bd91-7355b8f92fec
 
 ## Key Features
 
